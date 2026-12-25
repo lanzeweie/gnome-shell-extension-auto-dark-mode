@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.auto-dark-mode" path="/org/gnome/shell/extensions/auto-dark-mode/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Enable automatic theme switching</summary>
+      <description>Whether the scheduled light/dark theme and wallpaper rotation are active.</description>
+    </key>
+    <key name="day-start" type="s">
+      <default>'07:00'</default>
+      <summary>Day period start</summary>
+      <description>Local time when the light period starts, in HH:MM.</description>
+    </key>
+    <key name="night-start" type="s">
+      <default>'22:00'</default>
+      <summary>Night period start</summary>
+      <description>Local time when the dark period starts, in HH:MM.</description>
+    </key>
+    <key name="rotate-wallpaper" type="b">
+      <default>true</default>
+      <summary>Rotate wallpapers</summary>
+      <description>Whether to advance the shuffled wallpaper queue for the active mode.</description>
+    </key>
+    <key name="rotate-interval-minutes" type="i">
+      <default>30</default>
+      <range min="5" max="1440"/>
+      <summary>Wallpaper rotation interval</summary>
+      <description>Minutes between wallpaper rotations, aligned to midnight.</description>
+    </key>
+    <key name="day-dir" type="s">
+      <default>''</default>
+      <summary>Day wallpaper directory</summary>
+      <description>Directory of light-mode wallpapers.</description>
+    </key>
+    <key name="night-dir" type="s">
+      <default>''</default>
+      <summary>Night wallpaper directory</summary>
+      <description>Directory of dark-mode wallpapers.</description>
+    </key>
+    <key name="last-period" type="s">
+      <default>''</default>
+      <summary>Last applied period key</summary>
+      <description>Internal state: the most recently applied scheduled period.</description>
+    </key>
+    <key name="last-rotation" type="s">
+      <default>''</default>
+      <summary>Last rotation slot</summary>
+      <description>Internal state: the rotation slot in which a wallpaper was last picked.</description>
+    </key>
+    <key name="day-state" type="s">
+      <default>''</default>
+      <summary>Day wallpaper queue state</summary>
+      <description>Internal JSON state of the day wallpaper queue.</description>
+    </key>
+    <key name="night-state" type="s">
+      <default>''</default>
+      <summary>Night wallpaper queue state</summary>
+      <description>Internal JSON state of the night wallpaper queue.</description>
+    </key>
+    <key name="action-request" type="s">
+      <default>''</default>
+      <summary>Requested one-shot action</summary>
+      <description>Internal command channel from preferences: rotate or sync.</description>
+    </key>
+    <key name="status-text" type="s">
+      <default>''</default>
+      <summary>Current status text</summary>
+      <description>Human-readable status shown in quick settings and preferences.</description>
+    </key>
+  </schema>
+</schemalist>
