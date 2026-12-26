@@ -6,19 +6,21 @@ A GNOME Shell extension that switches between GNOME light and dark color schemes
 
 - Extension UUID: `auto-dark-mode@zhoujinhan`
 - GSettings Schema: `org.gnome.shell.extensions.auto-dark-mode`
-- Current Version: `1.0.0` (`version-name` in `metadata.json`)
+- Current Version: `2.0.0` (`version-name` in `metadata.json`)
 
 ## Features
 
 - **Scheduled light/dark switching**: Switches to light (`default`) between `day-start` and `night-start`, and dark (`prefer-dark`) outside that window, including schedules that cross midnight.
 - **Preserves manual overrides within a period**: If you manually flip the system color scheme during the current period, the 15-second tick does not override your choice; use `恢复自动配色` ("Restore Auto Scheme") in the menu to sync back.
 - **Independent day/night shuffled wallpaper queues**: Maintains separate no-replacement shuffle queues for day and night directories, avoids back-to-back repeats across rounds, and reshuffles automatically when directory contents change.
-- **Quick Settings menu and Adwaita preferences**: Provides a Quick Settings toggle, one-click wallpaper rotation / theme sync actions, and a GTK4 / Libadwaita preferences window.
+- **Built-in Wayland live video wallpapers**: Renders `.mp4` / `.webm` / `.mkv` / `.mov` wallpapers natively on GNOME 51 Wayland via `mpv` + `Clutter.Clone` without overwriting static `picture-uri` / `picture-uri-dark` fallbacks. Supports both **pinned day/night videos** (with automatic static fallback when empty) and **mixed directory shuffling** (images + videos together), with lazy window-filter hooks and event-driven auto-pause on fullscreen/maximized windows or battery power.
+- **Quick Settings menu and Adwaita preferences**: Provides a Quick Settings toggle with a built-in live wallpaper switch, one-click wallpaper rotation / theme sync actions, and a two-page GTK4 / Libadwaita preferences window.
 - **One-time legacy state migration**: Imports existing shuffle queues and `last-period` from the legacy systemd user timer state directory on first enable (see [docs/legacy-migration.md](docs/legacy-migration.md)).
 
 ## Requirements & Current Status
 
 - **GNOME Shell version**: `metadata.json` currently declares `"shell-version": ["51"]` only.
+- **Optional dependency for live wallpapers**: `mpv` (Wayland session required; when unavailable or disabled, the extension runs purely in static wallpaper mode with zero background processes or shell hooks).
 - **UI language**: All UI labels and status strings are currently hardcoded in Simplified Chinese (no gettext / i18n yet).
 - **Install dependencies**: `install.sh` requires `bash`, `install`, and `glib-compile-schemas`.
 - **Wallpaper directories**: `day-dir` and `night-dir` default to empty strings (`''`). Wallpaper rotation stays inactive until you select folders in Preferences.
@@ -62,7 +64,7 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 
 ## Settings Quick Reference
 
-The table below covers the 7 user-facing keys. See [docs/settings.md](docs/settings.md) for all 13 schema keys (including the 6 internal state keys) and how changes take effect.
+The table below covers the 13 user-facing keys (plus 6 internal state keys in `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`).
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -73,6 +75,12 @@ The table below covers the 7 user-facing keys. See [docs/settings.md](docs/setti
 | `rotate-interval-minutes` | `i` | `30` | Rotation interval in minutes (`5`–`1440`), aligned to local `00:00` |
 | `day-dir` | `s` | `''` | Light-mode wallpaper directory (leave empty to skip) |
 | `night-dir` | `s` | `''` | Dark-mode wallpaper directory (leave empty to skip) |
+| `live-wallpaper-enabled` | `b` | `false` | Enable built-in Wayland `mpv` live video wallpapers |
+| `live-wallpaper-mode` | `s` | `'pinned'` | `'pinned'` (per-period videos with static fallback) or `'mixed'` (shuffle images + videos from day/night dirs) |
+| `live-day-video` | `s` | `''` | Light-mode video path in `'pinned'` mode (empty falls back to static rotation) |
+| `live-night-video` | `s` | `''` | Dark-mode video path in `'pinned'` mode (empty falls back to static rotation) |
+| `live-pause-on-fullscreen` | `b` | `true` | Pause `mpv` when fullscreen or maximized windows cover the desktop |
+| `live-pause-on-battery` | `b` | `true` | Pause `mpv` while running on battery power |
 
 Open Preferences from the command line:
 
@@ -90,6 +98,8 @@ Both the Quick Settings tile subtitle and the Preferences status row display the
 | `日间时段 · 当前深色 · 本轮剩 5 张` | Scheduled day period, manually overridden to dark; remaining count reflects the dark queue |
 | `夜间时段 · 当前深色 · 本轮已轮完` | Active mode queue is empty; next rotation reshuffles a new round |
 | `日间时段 · 当前浅色` | No valid queue state yet for the active mode (not rotated yet or no usable images) |
+| `日间时段 · 浅色 · 动态壁纸播放中` | Scheduled day period, active light scheme, live video wallpaper is playing |
+| `夜间时段 · 深色 · 动态暂停（电池）` | Live video wallpaper paused due to battery power (or `全屏/最大化` when covered) |
 | `已暂停` | Extension is enabled in GNOME Shell, but the `enabled` setting is `false` |
 | `运行中` / `扩展启用后显示` | Fallbacks when `status-text` is empty (Quick Settings / Preferences respectively) |
 

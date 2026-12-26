@@ -4,6 +4,22 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-26
+
+### Added
+
+- Built-in GNOME 51 Wayland live video wallpaper engine (`live/liveWallpaper.js`, `live/windowFilter.js`, `live/pauseMonitor.js`):
+  - Renders `.mp4`, `.webm`, `.mkv`, and `.mov` wallpapers via `Meta.WaylandClient.new_subprocess` + `mpv` (`--hwdec=auto-safe`) + `Clutter.Clone` with `NoCullEffect` for scaled displays.
+  - Never overwrites `org.gnome.desktop.background` (`picture-uri` / `picture-uri-dark`), preserving static wallpapers as clean pause/battery fallbacks.
+  - Lazy `WindowFilter` mounts hooks only while a video is actively playing and restores all overrides in reverse order on stop/disable.
+  - Purely event-driven `PauseMonitor` (no polling timer) pauses playback when fullscreen/maximized windows cover the active workspace or when running on battery via UPower D-Bus.
+- Unified static + live wallpaper scheduling in `engine.js`:
+  - `pinned` strategy: assign dedicated `live-day-video` / `live-night-video` paths (dynamic priority, automatic fallback to static rotation when left empty).
+  - `mixed` strategy: shuffle images and videos together in `day-dir` / `night-dir`.
+  - Automatically follows manual `color-scheme` toggles in GNOME Shell.
+- Quick Settings menu toggle (`动态壁纸`) and a dedicated Libadwaita "动态壁纸" preferences page using `Gtk.FileDialog` with video filters.
+- Six new GSettings keys (`live-wallpaper-enabled`, `live-wallpaper-mode`, `live-day-video`, `live-night-video`, `live-pause-on-fullscreen`, `live-pause-on-battery`) and updated `install.sh` to install `live/*.js`.
+
 ## [1.0.0] - Undated
 
 Initial extension release (matches `"version-name": "1.0.0"` in `metadata.json`).

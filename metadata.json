@@ -1,9 +1,9 @@
 {
   "uuid": "auto-dark-mode@zhoujinhan",
   "name": "自动深浅色",
-  "description": "按自定义时段自动切换 GNOME 浅色/深色主题，并在日间与夜间两个壁纸目录之间分别洗牌轮换。",
+  "description": "按自定义时段自动切换 GNOME 浅色/深色主题，统一调度日间/夜间静态壁纸轮换与 Wayland 动态视频壁纸。",
   "shell-version": ["51"],
   "settings-schema": "org.gnome.shell.extensions.auto-dark-mode",
   "url": "https://github.com/lanzeweie/gnome-shell-extension-auto-dark-mode",
-  "version-name": "1.0.0"
+  "version-name": "2.0.0"
 }

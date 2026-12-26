@@ -1,7 +1,9 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jxl']);
+export const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jxl']);
+export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mkv', '.mov']);
+
 const TEMP_SUFFIXES = ['.tmp', '.temp', '.part', '.partial', '.swp', '.swo', '.download', '.crdownload'];
 const LEGACY_STATE_DIR = GLib.build_filenamev([
     GLib.get_home_dir(), '.config', 'systemd', 'user', 'Auto-dark-mode', 'state',
@@ -21,6 +23,16 @@ function localIso(date) {
     const abs = Math.abs(offsetMinutes);
     return `${formatDate(date)}T${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}` +
         `${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+function extensionOf(name) {
+    const lower = (name ?? '').toLowerCase();
+    const dot = lower.lastIndexOf('.');
+    return dot >= 0 ? lower.slice(dot) : '';
+}
+
+export function isVideoFileName(name) {
+    return VIDEO_EXTENSIONS.has(extensionOf(name));
 }
 
 /** Parse "HH:MM" into minutes since midnight; null when invalid. */
@@ -113,15 +125,16 @@ export function migrateLegacyState(settings) {
     return migrated;
 }
 
-function isUsableImage(file, info) {
+function isUsableMedia(file, info, includeVideos) {
     const name = file.get_basename();
     if (!name || name.startsWith('.') || name.startsWith('~') || name.endsWith('~'))
         return false;
 
     const lower = name.toLowerCase();
-    const dot = lower.lastIndexOf('.');
-    const extension = dot >= 0 ? lower.slice(dot) : '';
-    if (!IMAGE_EXTENSIONS.has(extension))
+    const extension = extensionOf(lower);
+    const allowed = IMAGE_EXTENSIONS.has(extension) ||
+        (includeVideos && VIDEO_EXTENSIONS.has(extension));
+    if (!allowed)
         return false;
     if (TEMP_SUFFIXES.some(suffix => lower.endsWith(suffix)))
         return false;
@@ -138,7 +151,7 @@ function isUsableImage(file, info) {
     }
 }
 
-function scanImages(directoryPath) {
+function scanMedia(directoryPath, {includeVideos = false} = {}) {
     const directory = Gio.File.new_for_path(directoryPath);
     let enumerator;
     try {
@@ -155,7 +168,7 @@ function scanImages(directoryPath) {
         let info;
         while ((info = enumerator.next_file(null)) !== null) {
             const name = info.get_name();
-            if (name && isUsableImage(directory.get_child(name), info))
+            if (name && isUsableMedia(directory.get_child(name), info, includeVideos))
                 names.push(name);
         }
     } catch (error) {
@@ -193,18 +206,19 @@ export function queueRemaining(stateJson) {
 }
 
 /**
- * Pick the next image from a directory's no-replacement shuffled queue.
- * Returns {name, path, stateJson} or null when the directory has no usable images.
+ * Pick the next wallpaper (image or video when includeVideos is true) from a
+ * directory's no-replacement shuffled queue.
+ * Returns {name, path, isVideo, stateJson} or null when nothing usable exists.
  */
-export function selectNextImage(mode, directoryPath, stateJson, now = new Date()) {
+export function selectNextMedia(mode, directoryPath, stateJson, {includeVideos = false, now = new Date()} = {}) {
     if (!directoryPath)
         return null;
 
-    const current = scanImages(directoryPath);
+    const current = scanMedia(directoryPath, {includeVideos});
     if (current === null)
         return null;
     if (current.length === 0) {
-        console.warn(`[auto-dark-mode] skip ${mode}: no readable images in ${directoryPath}`);
+        console.warn(`[auto-dark-mode] skip ${mode}: no readable wallpapers in ${directoryPath}`);
         return null;
     }
 
@@ -239,8 +253,13 @@ export function selectNextImage(mode, directoryPath, stateJson, now = new Date()
     return {
         name: chosen,
         path: GLib.build_filenamev([directoryPath, chosen]),
+        isVideo: isVideoFileName(chosen),
         stateJson: JSON.stringify(state),
     };
+}
+
+export function selectNextImage(mode, directoryPath, stateJson, now = new Date()) {
+    return selectNextMedia(mode, directoryPath, stateJson, {includeVideos: false, now});
 }
 
 export class AutoDarkEngine {
@@ -248,6 +267,7 @@ export class AutoDarkEngine {
         this._settings = settings;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._background = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        this._liveStatus = {state: 'off', reason: null, videoName: null};
     }
 
     dispose() {
@@ -264,7 +284,7 @@ export class AutoDarkEngine {
         return {dayStart, nightStart};
     }
 
-    _currentScheme() {
+    currentScheme() {
         return this._interface.get_string('color-scheme') === 'prefer-dark' ? 'dark' : 'light';
     }
 
@@ -272,7 +292,57 @@ export class AutoDarkEngine {
         this._interface.set_string('color-scheme', mode === 'dark' ? 'prefer-dark' : 'default');
     }
 
-    _rotateActive(mode) {
+    _liveEnabled() {
+        return this._settings.get_boolean('live-wallpaper-enabled');
+    }
+
+    _liveMode() {
+        return this._settings.get_string('live-wallpaper-mode') === 'mixed' ? 'mixed' : 'pinned';
+    }
+
+    _pinnedVideoFor(mode) {
+        const key = mode === 'dark' ? 'live-night-video' : 'live-day-video';
+        const path = this._settings.get_string(key).trim();
+        if (!path || !GLib.file_test(path, GLib.FileTest.IS_REGULAR))
+            return null;
+        return path;
+    }
+
+    _mixedVideoFor(mode) {
+        const directoryKey = mode === 'dark' ? 'night-dir' : 'day-dir';
+        const stateKey = mode === 'dark' ? 'night-state' : 'day-state';
+        const directory = this._settings.get_string(directoryKey);
+        if (!directory)
+            return null;
+
+        const state = parseState(this._settings.get_string(stateKey));
+        if (!state || state.directory !== directory || !isVideoFileName(state.last))
+            return null;
+
+        const path = GLib.build_filenamev([directory, state.last]);
+        return GLib.file_test(path, GLib.FileTest.IS_REGULAR) ? path : null;
+    }
+
+    /**
+     * Resolve the live video path that should be active for `mode` (defaults to
+     * current GNOME color-scheme), or null when static wallpaper should show.
+     */
+    resolveLiveVideo(mode = null) {
+        if (!this._settings || !this._liveEnabled())
+            return null;
+
+        const targetMode = mode ?? this.currentScheme();
+        if (this._liveMode() === 'pinned')
+            return this._pinnedVideoFor(targetMode);
+        return this._mixedVideoFor(targetMode);
+    }
+
+    _hasPinnedVideoFor(mode) {
+        return this._liveEnabled() && this._liveMode() === 'pinned' &&
+            this._pinnedVideoFor(mode) !== null;
+    }
+
+    _rotateActive(mode, {imagesOnly = false} = {}) {
         const directoryKey = mode === 'dark' ? 'night-dir' : 'day-dir';
         const stateKey = mode === 'dark' ? 'night-state' : 'day-state';
         const directory = this._settings.get_string(directoryKey);
@@ -280,15 +350,20 @@ export class AutoDarkEngine {
             return false;
 
         const stateJson = this._settings.get_string(stateKey);
+        const includeVideos = !imagesOnly && this._liveEnabled() && this._liveMode() === 'mixed';
 
-        const picked = selectNextImage(mode, directory, stateJson, new Date());
+        const picked = selectNextMedia(mode, directory, stateJson, {includeVideos, now: new Date()});
         if (!picked)
             return false;
 
         this._settings.set_string(stateKey, picked.stateJson);
-        const backgroundKey = mode === 'dark' ? 'picture-uri-dark' : 'picture-uri';
-        this._background.set_string(backgroundKey, Gio.File.new_for_path(picked.path).get_uri());
-        console.log(`[auto-dark-mode] ${mode} wallpaper -> ${picked.name}`);
+        if (!picked.isVideo) {
+            const backgroundKey = mode === 'dark' ? 'picture-uri-dark' : 'picture-uri';
+            this._background.set_string(backgroundKey, Gio.File.new_for_path(picked.path).get_uri());
+            console.log(`[auto-dark-mode] ${mode} static wallpaper -> ${picked.name}`);
+        } else {
+            console.log(`[auto-dark-mode] ${mode} live wallpaper -> ${picked.name}`);
+        }
         return true;
     }
 
@@ -310,8 +385,9 @@ export class AutoDarkEngine {
         const rotateOn = this._settings.get_boolean('rotate-wallpaper');
 
         if (forceRotate && !forceSync) {
-            const active = this._currentScheme();
-            if (this._rotateActive(active))
+            const active = this.currentScheme();
+            const imagesOnly = this._hasPinnedVideoFor(active);
+            if (this._rotateActive(active, {imagesOnly}))
                 this._settings.set_string('last-rotation', slot);
             this.refreshStatus();
             return;
@@ -325,47 +401,60 @@ export class AutoDarkEngine {
             this._setColorScheme(scheduled.mode);
             this._settings.set_string('last-period', scheduled.key);
             active = scheduled.mode;
-            if (rotateOn)
+            const pinnedLive = this._hasPinnedVideoFor(active);
+            const activeStateKey = active === 'dark' ? 'night-state' : 'day-state';
+            if (rotateOn && !pinnedLive)
                 rotated = this._rotateActive(active);
+            else if (pinnedLive && !this._settings.get_string(activeStateKey))
+                rotated = this._rotateActive(active, {imagesOnly: true});
             console.log(`[auto-dark-mode] period ${scheduled.key} -> ${scheduled.mode} theme` +
                 (rotated ? ' + wallpaper' : ''));
         } else {
-            active = this._currentScheme();
-            if (rotateOn && slot !== this._settings.get_string('last-rotation'))
+            active = this.currentScheme();
+            const pinnedLive = this._hasPinnedVideoFor(active);
+            if (rotateOn && !pinnedLive && slot !== this._settings.get_string('last-rotation'))
                 rotated = this._rotateActive(active);
         }
 
         if (rotated)
             this._settings.set_string('last-rotation', slot);
 
-        // Seed the other slot once so both modes start with a ready wallpaper.
+        // Seed the other slot once so both modes always have a ready static fallback.
         const other = active === 'dark' ? 'light' : 'dark';
         const otherStateKey = other === 'dark' ? 'night-state' : 'day-state';
         if (!this._settings.get_string(otherStateKey))
-            this._rotateActive(other);
+            this._rotateActive(other, {imagesOnly: true});
 
         this.refreshStatus();
     }
 
-    refreshStatus() {
+    refreshStatus(liveStatus = null) {
         if (!this._settings)
             return;
+        if (liveStatus)
+            this._liveStatus = liveStatus;
 
         const now = new Date();
         const {dayStart, nightStart} = this._timeBounds();
         const scheduled = periodFor(now, dayStart, nightStart);
-        const active = this._currentScheme();
-        const status = this._buildStatus(active, scheduled);
+        const active = this.currentScheme();
+        const status = this._buildStatus(active, scheduled, this._liveStatus);
         if (this._settings.get_string('status-text') !== status)
             this._settings.set_string('status-text', status);
     }
 
-    _buildStatus(active, scheduled) {
+    _buildStatus(active, scheduled, liveStatus) {
+        const liveSuffix = this._formatLiveSuffix(liveStatus);
+
         if (!this._settings.get_boolean('enabled'))
-            return '已暂停';
+            return liveSuffix ? `已暂停 · ${liveSuffix}` : '已暂停';
 
         const scheduledLabel = scheduled.mode === 'dark' ? '夜间时段' : '日间时段';
         const activeLabel = active === 'dark' ? '深色' : '浅色';
+
+        if (liveSuffix)
+            return `${scheduledLabel} · ${activeLabel} · ${liveSuffix}`;
+
         const stateKey = active === 'dark' ? 'night-state' : 'day-state';
         const remaining = queueRemaining(this._settings.get_string(stateKey));
         let suffix = '';
@@ -375,5 +464,20 @@ export class AutoDarkEngine {
                 : ' · 本轮已轮完';
         }
         return `${scheduledLabel} · 当前${activeLabel}${suffix}`;
+    }
+
+    _formatLiveSuffix(liveStatus) {
+        if (!liveStatus || liveStatus.state === 'off')
+            return '';
+        if (liveStatus.state === 'playing')
+            return '动态壁纸播放中';
+        if (liveStatus.state === 'paused') {
+            if (liveStatus.reason === 'battery')
+                return '动态暂停（电池）';
+            if (liveStatus.reason === 'fullscreen')
+                return '动态暂停（全屏/最大化）';
+            return '动态已暂停';
+        }
+        return '';
     }
 }
