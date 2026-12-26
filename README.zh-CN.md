@@ -12,9 +12,9 @@
 
 - **按时段切换深浅色**：在 `day-start` 到 `night-start` 之间切换为浅色（`default`），其余时段切换为深色（`prefer-dark`），支持跨午夜配置。
 - **尊重时段内手动改色**：同一时段内手动切换系统配色后，扩展不会在下一次 15 秒轮询时强行覆盖；可在菜单中点击「恢复自动配色」回到计划配色。
-- **日夜独立洗牌壁纸**：分别为日间、夜间目录维护洗牌队列，一轮内不重复，跨轮尽量不连播同一张；目录内文件列表变化时自动重排。
-- **内置 Wayland 动态视频壁纸**：基于 `mpv` + `Clutter.Clone` 原生渲染 `.mp4` / `.webm` / `.mkv` / `.mov` 动态壁纸，绝不覆盖静态 `picture-uri` / `picture-uri-dark` 兜底壁纸；支持**按时段指定视频**（留空时段自动回退静态轮播）与**目录混播**（图片与视频统一洗牌），懒加载窗口过滤器并采用事件驱动的全屏/最大化与电池自动暂停。
-- **快捷设置与首选项界面**：在 Quick Settings 面板提供总开关、动态壁纸快捷开关、即时换图与恢复配色入口，并提供双标签页 Adwaita 图形配置窗口。
+- **单一壁纸源（日/夜目录统一支持图片与视频）**：以 `day-dir` 和 `night-dir` 作为唯一壁纸源，同时支持静态图片（`.jpg` / `.jpeg` / `.png` / `.webp` / `.jxl`）与视频（`.mp4` / `.webm` / `.mkv` / `.mov`）：目录里只放视频即动态单播/视频轮播，图片与视频混放即自动混播，一轮内不重复、目录变化自动重排。
+- **内置 Wayland 动态视频壁纸**：轮换到视频时基于 `mpv` + `Clutter.Clone` 在 GNOME 51 Wayland 下原生硬解渲染，绝不覆盖静态 `picture-uri` / `picture-uri-dark` 兜底壁纸；懒加载窗口过滤器并采用事件驱动的全屏/最大化与电池自动暂停。
+- **快捷设置与首选项界面**：在 Quick Settings 面板提供总开关、动态壁纸快捷开关、即时换图与恢复配色入口，并提供 Adwaita 图形配置窗口。
 - **旧版状态一次性迁移**：首次启用时自动导入旧 systemd 用户定时器留下的洗牌队列与时段状态（详见 [docs/zh-CN/legacy-migration.md](docs/zh-CN/legacy-migration.md)）。
 
 ## 适用环境
@@ -64,7 +64,7 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 
 ## 设置项速查
 
-下表列出 13 个用户可改项（另含 6 个内部状态键，完整定义见 `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`）。
+下表列出 10 个用户可改项（另含 6 个内部状态键，完整定义见 `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`）。
 
 | 键名 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -73,12 +73,9 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 | `night-start` | `s` | `'22:00'` | 夜间（深色）开始时间，格式 `HH:MM` |
 | `rotate-wallpaper` | `b` | `true` | 是否自动轮换壁纸 |
 | `rotate-interval-minutes` | `i` | `30` | 壁纸轮换间隔（分钟），范围 `5`–`1440`，自 `00:00` 对齐 |
-| `day-dir` | `s` | `''` | 日间壁纸目录（留空则跳过日间换图） |
-| `night-dir` | `s` | `''` | 夜间壁纸目录（留空则跳过夜间换图） |
-| `live-wallpaper-enabled` | `b` | `false` | 是否启用内置 Wayland `mpv` 动态视频壁纸 |
-| `live-wallpaper-mode` | `s` | `'pinned'` | 播放策略：`'pinned'`（按时段指定视频，留空回退静态）或 `'mixed'`（日/夜目录图片与视频混播） |
-| `live-day-video` | `s` | `''` | `pinned` 模式下的日间视频文件路径（留空则日间走静态轮换） |
-| `live-night-video` | `s` | `''` | `pinned` 模式下的夜间视频文件路径（留空则夜间走静态轮换） |
+| `day-dir` | `s` | `''` | 日间壁纸目录（支持图片与视频，留空则跳过） |
+| `night-dir` | `s` | `''` | 夜间壁纸目录（支持图片与视频，留空则跳过） |
+| `live-wallpaper-enabled` | `b` | `true` | 是否扫描并播放日/夜目录中的视频壁纸（`mpv` Wayland 硬解） |
 | `live-pause-on-fullscreen` | `b` | `true` | 全屏或最大化窗口遮挡桌面时自动暂停动态壁纸 |
 | `live-pause-on-battery` | `b` | `true` | 使用电池供电时自动暂停动态壁纸 |
 

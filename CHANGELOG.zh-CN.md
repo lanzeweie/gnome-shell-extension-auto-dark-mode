@@ -13,12 +13,11 @@
   - 绝不覆写 `org.gnome.desktop.background`（`picture-uri` / `picture-uri-dark`），保留原生静态壁纸作为暂停与电池回退兜底；
   - 懒加载 `WindowFilter` 仅在视频播放期间挂载窗口隐藏钩子，停止或禁用时逆序完整还原；
   - 纯事件驱动 `PauseMonitor`（零定时轮询），监听当前工作区全屏/最大化窗口与 UPower 电池状态自动暂停与恢复。
-- 在 `engine.js` 中统一静态与动态壁纸调度：
-  - 支持 `pinned` 策略（分别指定 `live-day-video` / `live-night-video`，动态优先，留空时段自动回退静态轮换）；
-  - 支持 `mixed` 策略（在 `day-dir` / `night-dir` 中将图片与视频统一洗牌混播）；
-  - 监听系统 `color-scheme` 变更，手动切换浅/深色时即时同步动态壁纸。
-- Quick Settings 菜单新增「动态壁纸」快捷开关；首选项界面新增独立「动态壁纸」标签页并采用 `Gtk.FileDialog` 视频选择器。
-- 新增 6 个 GSettings 配置键（`live-wallpaper-enabled`、`live-wallpaper-mode`、`live-day-video`、`live-night-video`、`live-pause-on-fullscreen`、`live-pause-on-battery`）并更新 `install.sh` 安装 `live/*.js`。
+- 在 `engine.js` 中采用单一壁纸源统一调度静态图与动态视频：
+  - `day-dir` 与 `night-dir` 作为唯一壁纸源同时支持图片与视频：目录仅放视频即自动动态单播/视频轮播（单视频幂等不闪屏重启），图和视频混放即自动混播；
+  - 当前壁纸被移除或关闭动态壁纸开关时自动恢复，并监听系统 `color-scheme` 手动切换即时同步。
+- Quick Settings 菜单新增「动态壁纸」快捷开关；首选项保持简洁单页布局，新增动态壁纸控制项。
+- 新增 3 个 GSettings 配置键（`live-wallpaper-enabled`、`live-pause-on-fullscreen`、`live-pause-on-battery`）并更新 `install.sh` 安装 `live/*.js`。
 
 ## [1.0.0] - 未标注
 

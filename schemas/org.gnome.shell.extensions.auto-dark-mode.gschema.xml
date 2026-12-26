@@ -30,36 +30,17 @@
     <key name="day-dir" type="s">
       <default>''</default>
       <summary>Day wallpaper directory</summary>
-      <description>Directory of light-mode wallpapers.</description>
+      <description>Directory of light-mode wallpapers (images and/or videos).</description>
     </key>
     <key name="night-dir" type="s">
       <default>''</default>
       <summary>Night wallpaper directory</summary>
-      <description>Directory of dark-mode wallpapers.</description>
+      <description>Directory of dark-mode wallpapers (images and/or videos).</description>
     </key>
     <key name="live-wallpaper-enabled" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Enable live video wallpapers</summary>
-      <description>Whether to render live video wallpapers using mpv on Wayland.</description>
-    </key>
-    <key name="live-wallpaper-mode" type="s">
-      <choices>
-        <choice value="pinned"/>
-        <choice value="mixed"/>
-      </choices>
-      <default>'pinned'</default>
-      <summary>Live wallpaper strategy</summary>
-      <description>'pinned' plays dedicated day/night videos with static fallback; 'mixed' shuffles images and videos together from day/night directories.</description>
-    </key>
-    <key name="live-day-video" type="s">
-      <default>''</default>
-      <summary>Day live wallpaper video</summary>
-      <description>Video file path used during light mode when live-wallpaper-mode is 'pinned'. Empty falls back to static rotation.</description>
-    </key>
-    <key name="live-night-video" type="s">
-      <default>''</default>
-      <summary>Night live wallpaper video</summary>
-      <description>Video file path used during dark mode when live-wallpaper-mode is 'pinned'. Empty falls back to static rotation.</description>
+      <description>Whether videos in day-dir and night-dir are included and rendered via mpv on Wayland.</description>
     </key>
     <key name="live-pause-on-fullscreen" type="b">
       <default>true</default>

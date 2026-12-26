@@ -12,9 +12,9 @@ A GNOME Shell extension that switches between GNOME light and dark color schemes
 
 - **Scheduled light/dark switching**: Switches to light (`default`) between `day-start` and `night-start`, and dark (`prefer-dark`) outside that window, including schedules that cross midnight.
 - **Preserves manual overrides within a period**: If you manually flip the system color scheme during the current period, the 15-second tick does not override your choice; use `恢复自动配色` ("Restore Auto Scheme") in the menu to sync back.
-- **Independent day/night shuffled wallpaper queues**: Maintains separate no-replacement shuffle queues for day and night directories, avoids back-to-back repeats across rounds, and reshuffles automatically when directory contents change.
-- **Built-in Wayland live video wallpapers**: Renders `.mp4` / `.webm` / `.mkv` / `.mov` wallpapers natively on GNOME 51 Wayland via `mpv` + `Clutter.Clone` without overwriting static `picture-uri` / `picture-uri-dark` fallbacks. Supports both **pinned day/night videos** (with automatic static fallback when empty) and **mixed directory shuffling** (images + videos together), with lazy window-filter hooks and event-driven auto-pause on fullscreen/maximized windows or battery power.
-- **Quick Settings menu and Adwaita preferences**: Provides a Quick Settings toggle with a built-in live wallpaper switch, one-click wallpaper rotation / theme sync actions, and a two-page GTK4 / Libadwaita preferences window.
+- **Single-source day/night media queues (images + videos)**: `day-dir` and `night-dir` are the sole wallpaper sources, supporting both static images (`.jpg`, `.jpeg`, `.png`, `.webp`, `.jxl`) and videos (`.mp4`, `.webm`, `.mkv`, `.mov`). Put only videos in a folder for single-video playback or video rotation; mix images and videos in a folder for automatic mixed rotation.
+- **Built-in Wayland live video wallpapers**: When a video is selected from `day-dir` / `night-dir`, renders it natively on GNOME 51 Wayland via `mpv` + `Clutter.Clone` without overwriting static `picture-uri` / `picture-uri-dark` fallbacks, with lazy window-filter hooks and event-driven auto-pause on fullscreen/maximized windows or battery power.
+- **Quick Settings menu and Adwaita preferences**: Provides a Quick Settings toggle with a built-in live wallpaper switch, one-click wallpaper rotation / theme sync actions, and a GTK4 / Libadwaita preferences window.
 - **One-time legacy state migration**: Imports existing shuffle queues and `last-period` from the legacy systemd user timer state directory on first enable (see [docs/legacy-migration.md](docs/legacy-migration.md)).
 
 ## Requirements & Current Status
@@ -64,7 +64,7 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 
 ## Settings Quick Reference
 
-The table below covers the 13 user-facing keys (plus 6 internal state keys in `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`).
+The table below covers the 10 user-facing keys (plus 6 internal state keys in `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`).
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -73,12 +73,9 @@ The table below covers the 13 user-facing keys (plus 6 internal state keys in `s
 | `night-start` | `s` | `'22:00'` | Start time of the dark (night) period, `HH:MM` |
 | `rotate-wallpaper` | `b` | `true` | Enable automatic wallpaper rotation |
 | `rotate-interval-minutes` | `i` | `30` | Rotation interval in minutes (`5`–`1440`), aligned to local `00:00` |
-| `day-dir` | `s` | `''` | Light-mode wallpaper directory (leave empty to skip) |
-| `night-dir` | `s` | `''` | Dark-mode wallpaper directory (leave empty to skip) |
-| `live-wallpaper-enabled` | `b` | `false` | Enable built-in Wayland `mpv` live video wallpapers |
-| `live-wallpaper-mode` | `s` | `'pinned'` | `'pinned'` (per-period videos with static fallback) or `'mixed'` (shuffle images + videos from day/night dirs) |
-| `live-day-video` | `s` | `''` | Light-mode video path in `'pinned'` mode (empty falls back to static rotation) |
-| `live-night-video` | `s` | `''` | Dark-mode video path in `'pinned'` mode (empty falls back to static rotation) |
+| `day-dir` | `s` | `''` | Light-mode wallpaper directory (images and/or videos; empty to skip) |
+| `night-dir` | `s` | `''` | Dark-mode wallpaper directory (images and/or videos; empty to skip) |
+| `live-wallpaper-enabled` | `b` | `true` | Include and render videos in `day-dir` / `night-dir` via `mpv` on Wayland |
 | `live-pause-on-fullscreen` | `b` | `true` | Pause `mpv` when fullscreen or maximized windows cover the desktop |
 | `live-pause-on-battery` | `b` | `true` | Pause `mpv` while running on battery power |
 

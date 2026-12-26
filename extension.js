@@ -130,15 +130,14 @@ export default class AutoDarkModeExtension extends Extension {
         const watchedKeys = [
             'enabled', 'day-start', 'night-start', 'day-dir', 'night-dir',
             'rotate-wallpaper', 'rotate-interval-minutes', 'action-request',
-            'live-wallpaper-enabled', 'live-wallpaper-mode',
-            'live-day-video', 'live-night-video',
-            'live-pause-on-fullscreen', 'live-pause-on-battery',
+            'live-wallpaper-enabled', 'live-pause-on-fullscreen', 'live-pause-on-battery',
         ];
         for (const key of watchedKeys) {
             this._signalIds.push(this._settings.connect(`changed::${key}`, () => this._onSettingsChanged(key)));
         }
 
         this._colorSchemeSignalId = this._interface.connect('changed::color-scheme', () => {
+            this._engine?.run();
             this._syncLiveWallpaper();
         });
 
@@ -223,8 +222,8 @@ export default class AutoDarkModeExtension extends Extension {
             return;
         }
 
-        if (key === 'live-wallpaper-enabled' || key === 'live-wallpaper-mode' ||
-            key === 'live-day-video' || key === 'live-night-video') {
+        if (key === 'live-wallpaper-enabled') {
+            this._engine.run();
             this._syncLiveWallpaper({clearFailure: true});
             return;
         }

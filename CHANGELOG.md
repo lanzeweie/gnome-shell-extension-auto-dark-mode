@@ -13,12 +13,11 @@ All notable changes to this project are documented in this file following [Keep 
   - Never overwrites `org.gnome.desktop.background` (`picture-uri` / `picture-uri-dark`), preserving static wallpapers as clean pause/battery fallbacks.
   - Lazy `WindowFilter` mounts hooks only while a video is actively playing and restores all overrides in reverse order on stop/disable.
   - Purely event-driven `PauseMonitor` (no polling timer) pauses playback when fullscreen/maximized windows cover the active workspace or when running on battery via UPower D-Bus.
-- Unified static + live wallpaper scheduling in `engine.js`:
-  - `pinned` strategy: assign dedicated `live-day-video` / `live-night-video` paths (dynamic priority, automatic fallback to static rotation when left empty).
-  - `mixed` strategy: shuffle images and videos together in `day-dir` / `night-dir`.
-  - Automatically follows manual `color-scheme` toggles in GNOME Shell.
-- Quick Settings menu toggle (`动态壁纸`) and a dedicated Libadwaita "动态壁纸" preferences page using `Gtk.FileDialog` with video filters.
-- Six new GSettings keys (`live-wallpaper-enabled`, `live-wallpaper-mode`, `live-day-video`, `live-night-video`, `live-pause-on-fullscreen`, `live-pause-on-battery`) and updated `install.sh` to install `live/*.js`.
+- Unified single-source media scheduling in `engine.js`:
+  - `day-dir` and `night-dir` serve as the sole wallpaper sources for both images and videos: video-only folders play/rotate videos (single-video folders stay smoothly playing without restart), while mixed folders shuffle images and videos together.
+  - Automatically recovers when the active file is removed or when live wallpapers are toggled off, and follows manual `color-scheme` toggles in GNOME Shell.
+- Quick Settings menu toggle (`动态壁纸`) and streamlined single-page Libadwaita preferences with live wallpaper playback controls.
+- Three new GSettings keys (`live-wallpaper-enabled`, `live-pause-on-fullscreen`, `live-pause-on-battery`) and updated `install.sh` to install `live/*.js`.
 
 ## [1.0.0] - Undated
 

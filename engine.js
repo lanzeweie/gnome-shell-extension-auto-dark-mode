@@ -296,26 +296,44 @@ export class AutoDarkEngine {
         return this._settings.get_boolean('live-wallpaper-enabled');
     }
 
-    _liveMode() {
-        return this._settings.get_string('live-wallpaper-mode') === 'mixed' ? 'mixed' : 'pinned';
+    _directoryKey(mode) {
+        return mode === 'dark' ? 'night-dir' : 'day-dir';
     }
 
-    _pinnedVideoFor(mode) {
-        const key = mode === 'dark' ? 'live-night-video' : 'live-day-video';
-        const path = this._settings.get_string(key).trim();
-        if (!path || !GLib.file_test(path, GLib.FileTest.IS_REGULAR))
+    _stateKey(mode) {
+        return mode === 'dark' ? 'night-state' : 'day-state';
+    }
+
+    _currentEntryValid(mode) {
+        const directory = this._settings.get_string(this._directoryKey(mode));
+        if (!directory)
+            return true;
+
+        const state = parseState(this._settings.get_string(this._stateKey(mode)));
+        if (!state || state.directory !== directory || typeof state.last !== 'string' || !state.last)
+            return false;
+
+        if (!this._liveEnabled() && isVideoFileName(state.last))
+            return false;
+
+        const path = GLib.build_filenamev([directory, state.last]);
+        return GLib.file_test(path, GLib.FileTest.IS_REGULAR);
+    }
+
+    /**
+     * Resolve the live video path selected for `mode` (defaults to current GNOME
+     * color-scheme) from day-dir / night-dir, or null when static wallpaper applies.
+     */
+    resolveLiveVideo(mode = null) {
+        if (!this._settings || !this._liveEnabled())
             return null;
-        return path;
-    }
 
-    _mixedVideoFor(mode) {
-        const directoryKey = mode === 'dark' ? 'night-dir' : 'day-dir';
-        const stateKey = mode === 'dark' ? 'night-state' : 'day-state';
-        const directory = this._settings.get_string(directoryKey);
+        const targetMode = mode ?? this.currentScheme();
+        const directory = this._settings.get_string(this._directoryKey(targetMode));
         if (!directory)
             return null;
 
-        const state = parseState(this._settings.get_string(stateKey));
+        const state = parseState(this._settings.get_string(this._stateKey(targetMode)));
         if (!state || state.directory !== directory || !isVideoFileName(state.last))
             return null;
 
@@ -323,34 +341,14 @@ export class AutoDarkEngine {
         return GLib.file_test(path, GLib.FileTest.IS_REGULAR) ? path : null;
     }
 
-    /**
-     * Resolve the live video path that should be active for `mode` (defaults to
-     * current GNOME color-scheme), or null when static wallpaper should show.
-     */
-    resolveLiveVideo(mode = null) {
-        if (!this._settings || !this._liveEnabled())
-            return null;
-
-        const targetMode = mode ?? this.currentScheme();
-        if (this._liveMode() === 'pinned')
-            return this._pinnedVideoFor(targetMode);
-        return this._mixedVideoFor(targetMode);
-    }
-
-    _hasPinnedVideoFor(mode) {
-        return this._liveEnabled() && this._liveMode() === 'pinned' &&
-            this._pinnedVideoFor(mode) !== null;
-    }
-
     _rotateActive(mode, {imagesOnly = false} = {}) {
-        const directoryKey = mode === 'dark' ? 'night-dir' : 'day-dir';
-        const stateKey = mode === 'dark' ? 'night-state' : 'day-state';
-        const directory = this._settings.get_string(directoryKey);
+        const directory = this._settings.get_string(this._directoryKey(mode));
         if (!directory)
             return false;
 
+        const stateKey = this._stateKey(mode);
         const stateJson = this._settings.get_string(stateKey);
-        const includeVideos = !imagesOnly && this._liveEnabled() && this._liveMode() === 'mixed';
+        const includeVideos = !imagesOnly && this._liveEnabled();
 
         const picked = selectNextMedia(mode, directory, stateJson, {includeVideos, now: new Date()});
         if (!picked)
@@ -386,8 +384,7 @@ export class AutoDarkEngine {
 
         if (forceRotate && !forceSync) {
             const active = this.currentScheme();
-            const imagesOnly = this._hasPinnedVideoFor(active);
-            if (this._rotateActive(active, {imagesOnly}))
+            if (this._rotateActive(active))
                 this._settings.set_string('last-rotation', slot);
             this.refreshStatus();
             return;
@@ -401,29 +398,25 @@ export class AutoDarkEngine {
             this._setColorScheme(scheduled.mode);
             this._settings.set_string('last-period', scheduled.key);
             active = scheduled.mode;
-            const pinnedLive = this._hasPinnedVideoFor(active);
-            const activeStateKey = active === 'dark' ? 'night-state' : 'day-state';
-            if (rotateOn && !pinnedLive)
+            if (rotateOn || !this._currentEntryValid(active))
                 rotated = this._rotateActive(active);
-            else if (pinnedLive && !this._settings.get_string(activeStateKey))
-                rotated = this._rotateActive(active, {imagesOnly: true});
             console.log(`[auto-dark-mode] period ${scheduled.key} -> ${scheduled.mode} theme` +
                 (rotated ? ' + wallpaper' : ''));
         } else {
             active = this.currentScheme();
-            const pinnedLive = this._hasPinnedVideoFor(active);
-            if (rotateOn && !pinnedLive && slot !== this._settings.get_string('last-rotation'))
+            const dueBySlot = rotateOn && slot !== this._settings.get_string('last-rotation');
+            const needsRecovery = !this._currentEntryValid(active);
+            if (dueBySlot || needsRecovery)
                 rotated = this._rotateActive(active);
         }
 
         if (rotated)
             this._settings.set_string('last-rotation', slot);
 
-        // Seed the other slot once so both modes always have a ready static fallback.
+        // Seed the other slot once so both modes start with a ready wallpaper.
         const other = active === 'dark' ? 'light' : 'dark';
-        const otherStateKey = other === 'dark' ? 'night-state' : 'day-state';
-        if (!this._settings.get_string(otherStateKey))
-            this._rotateActive(other, {imagesOnly: true});
+        if (!this._settings.get_string(this._stateKey(other)))
+            this._rotateActive(other);
 
         this.refreshStatus();
     }
@@ -455,8 +448,7 @@ export class AutoDarkEngine {
         if (liveSuffix)
             return `${scheduledLabel} · ${activeLabel} · ${liveSuffix}`;
 
-        const stateKey = active === 'dark' ? 'night-state' : 'day-state';
-        const remaining = queueRemaining(this._settings.get_string(stateKey));
+        const remaining = queueRemaining(this._settings.get_string(this._stateKey(active)));
         let suffix = '';
         if (remaining !== null) {
             suffix = remaining > 0
