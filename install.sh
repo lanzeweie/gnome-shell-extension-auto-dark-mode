@@ -23,4 +23,13 @@ install -m 644 \
     "$TARGET_DIR/schemas/"
 glib-compile-schemas "$TARGET_DIR/schemas"
 
+if command -v msgfmt >/dev/null 2>&1 && compgen -G "$SOURCE_DIR/po/*.po" >/dev/null; then
+    for po in "$SOURCE_DIR"/po/*.po; do
+        lang="$(basename "$po" .po)"
+        mo_dir="$TARGET_DIR/locale/$lang/LC_MESSAGES"
+        mkdir -p "$mo_dir"
+        msgfmt -o "$mo_dir/$UUID.mo" "$po"
+    done
+fi
+
 echo "Installed $UUID -> $TARGET_DIR"

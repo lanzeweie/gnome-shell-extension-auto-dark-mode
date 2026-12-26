@@ -1,13 +1,14 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
+
 export const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jxl']);
 export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mkv', '.mov']);
 
 const TEMP_SUFFIXES = ['.tmp', '.temp', '.part', '.partial', '.swp', '.swo', '.download', '.crdownload'];
-const LEGACY_STATE_DIR = GLib.build_filenamev([
-    GLib.get_home_dir(), '.config', 'systemd', 'user', 'Auto-dark-mode', 'state',
-]);
+const SCAN_BATCH_SIZE = 64;
+const SCAN_ATTRIBUTES = 'standard::name,standard::type,standard::size,access::can-read';
 
 function pad2(value) {
     return String(value).padStart(2, '0');
@@ -35,7 +36,6 @@ export function isVideoFileName(name) {
     return VIDEO_EXTENSIONS.has(extensionOf(name));
 }
 
-/** Parse "HH:MM" into minutes since midnight; null when invalid. */
 export function parseHHMM(text) {
     const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(text ?? '');
     if (!match)
@@ -44,9 +44,8 @@ export function parseHHMM(text) {
 }
 
 /**
- * Work out which scheduled period contains `date`.
- * Returns {mode: 'light'|'dark', key: '<start-date> <mode>'}.
- * The key stays identical for the whole period, including across midnight.
+ * Determine which scheduled period contains `date`.
+ * The returned key stays stable across midnight for the entire period.
  */
 export function periodFor(date, dayStart, nightStart) {
     const minutes = date.getHours() * 60 + date.getMinutes();
@@ -71,62 +70,93 @@ export function periodFor(date, dayStart, nightStart) {
     return {mode: chosen.mode, key: `${formatDate(keyDate)} ${chosen.mode}`};
 }
 
-/** A key that changes once per rotation interval, aligned to local midnight. */
 export function rotationSlotFor(date, intervalMinutes) {
     const minutes = date.getHours() * 60 + date.getMinutes();
     const slot = Math.floor(minutes / intervalMinutes);
     return `${formatDate(date)}#${slot}`;
 }
 
-function readTextFile(path) {
-    try {
-        const [ok, contents] = GLib.file_get_contents(path);
-        if (!ok)
-            return null;
-        return new TextDecoder('utf-8').decode(contents);
-    } catch {
-        return null;
-    }
+function isCancelled(error) {
+    return error instanceof GLib.Error &&
+        error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED);
 }
 
-/**
- * Import day/night queues and last-period once from the old systemd timer state,
- * so the extension continues the same shuffle queues instead of reshuffling.
- */
-export function migrateLegacyState(settings) {
-    if (settings.get_string('day-state') || settings.get_string('night-state') ||
-        settings.get_string('last-period'))
-        return false;
+function isRegularFileAsync(path, cancellable) {
+    const file = Gio.File.new_for_path(path);
+    return new Promise((resolve, reject) => {
+        file.query_info_async(
+            'standard::type,standard::size',
+            Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT,
+            cancellable,
+            (source, result) => {
+                try {
+                    const info = source.query_info_finish(result);
+                    resolve(
+                        info.get_file_type() === Gio.FileType.REGULAR &&
+                        info.get_size() > 0,
+                    );
+                } catch (error) {
+                    if (isCancelled(error))
+                        reject(error);
+                    else
+                        resolve(false);
+                }
+            },
+        );
+    });
+}
 
-    let migrated = false;
-    for (const [key, fileName] of [['day-state', 'day.json'], ['night-state', 'night.json']]) {
-        const text = readTextFile(GLib.build_filenamev([LEGACY_STATE_DIR, fileName]));
-        if (!text)
-            continue;
-        try {
-            const parsed = JSON.parse(text);
-            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.files)) {
-                settings.set_string(key, text);
-                migrated = true;
+function enumerateChildrenAsync(directory, cancellable) {
+    return new Promise((resolve, reject) => {
+        directory.enumerate_children_async(
+            SCAN_ATTRIBUTES,
+            Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT,
+            cancellable,
+            (source, result) => {
+                try {
+                    resolve(source.enumerate_children_finish(result));
+                } catch (error) {
+                    reject(error);
+                }
+            },
+        );
+    });
+}
+
+function nextFilesAsync(enumerator, count, cancellable) {
+    return new Promise((resolve, reject) => {
+        enumerator.next_files_async(
+            count,
+            GLib.PRIORITY_DEFAULT,
+            cancellable,
+            (source, result) => {
+                try {
+                    resolve(source.next_files_finish(result));
+                } catch (error) {
+                    reject(error);
+                }
+            },
+        );
+    });
+}
+
+function closeEnumeratorAsync(enumerator) {
+    return new Promise(resolve => {
+        enumerator.close_async(GLib.PRIORITY_DEFAULT, null, (source, result) => {
+            try {
+                source.close_finish(result);
+            } catch {
+                // Closing an already-cancelled enumerator can fail safely.
             }
-        } catch {
-            // Ignore an unreadable legacy state; a fresh queue will be created.
-        }
-    }
-
-    const lastPeriod = readTextFile(GLib.build_filenamev([LEGACY_STATE_DIR, 'last-period']));
-    if (lastPeriod) {
-        const trimmed = lastPeriod.trim();
-        if (trimmed) {
-            settings.set_string('last-period', trimmed);
-            migrated = true;
-        }
-    }
-    return migrated;
+            resolve();
+        });
+    });
 }
 
-function isUsableMedia(file, info, includeVideos) {
-    const name = file.get_basename();
+function isUsableMediaInfo(info, includeVideos) {
+    const name = info.get_name();
     if (!name || name.startsWith('.') || name.startsWith('~') || name.endsWith('~'))
         return false;
 
@@ -140,42 +170,42 @@ function isUsableMedia(file, info, includeVideos) {
         return false;
     if (info.get_file_type() !== Gio.FileType.REGULAR || info.get_size() <= 0)
         return false;
-
-    try {
-        const stream = file.read(null);
-        const firstByte = stream.read_bytes(1, null);
-        stream.close(null);
-        return firstByte.get_size() > 0;
-    } catch {
+    if (info.has_attribute('access::can-read') && !info.get_attribute_boolean('access::can-read'))
         return false;
-    }
+
+    return true;
 }
 
-function scanMedia(directoryPath, {includeVideos = false} = {}) {
+async function scanMediaAsync(directoryPath, {includeVideos = false, cancellable = null} = {}) {
     const directory = Gio.File.new_for_path(directoryPath);
     let enumerator;
     try {
-        enumerator = directory.enumerate_children(
-            'standard::name,standard::type,standard::size',
-            Gio.FileQueryInfoFlags.NONE, null);
+        enumerator = await enumerateChildrenAsync(directory, cancellable);
     } catch (error) {
+        if (isCancelled(error))
+            throw error;
         console.warn(`[auto-dark-mode] cannot scan ${directoryPath}: ${error.message}`);
         return null;
     }
 
     const names = [];
     try {
-        let info;
-        while ((info = enumerator.next_file(null)) !== null) {
-            const name = info.get_name();
-            if (name && isUsableMedia(directory.get_child(name), info, includeVideos))
-                names.push(name);
+        while (true) {
+            const infos = await nextFilesAsync(enumerator, SCAN_BATCH_SIZE, cancellable);
+            if (infos.length === 0)
+                break;
+            for (const info of infos) {
+                if (isUsableMediaInfo(info, includeVideos))
+                    names.push(info.get_name());
+            }
         }
     } catch (error) {
+        if (isCancelled(error))
+            throw error;
         console.warn(`[auto-dark-mode] error while scanning ${directoryPath}: ${error.message}`);
         return null;
     } finally {
-        enumerator.close(null);
+        await closeEnumeratorAsync(enumerator);
     }
 
     names.sort();
@@ -200,21 +230,16 @@ function parseState(text) {
     }
 }
 
-export function queueRemaining(stateJson) {
+function queueRemaining(stateJson) {
     const state = parseState(stateJson);
     return state && Array.isArray(state.queue) ? state.queue.length : null;
 }
 
-/**
- * Pick the next wallpaper (image or video when includeVideos is true) from a
- * directory's no-replacement shuffled queue.
- * Returns {name, path, isVideo, stateJson} or null when nothing usable exists.
- */
-export function selectNextMedia(mode, directoryPath, stateJson, {includeVideos = false, now = new Date()} = {}) {
+async function selectNextMediaAsync(mode, directoryPath, stateJson, {includeVideos = false, cancellable = null} = {}) {
     if (!directoryPath)
         return null;
 
-    const current = scanMedia(directoryPath, {includeVideos});
+    const current = await scanMediaAsync(directoryPath, {includeVideos, cancellable});
     if (current === null)
         return null;
     if (current.length === 0) {
@@ -229,7 +254,8 @@ export function selectNextMedia(mode, directoryPath, stateJson, {includeVideos =
 
     const currentSet = new Set(current);
     const queueValid = queue.length === new Set(queue).size && queue.every(name => currentSet.has(name));
-    const snapshotMatches = snapshot.length === current.length && snapshot.every((name, index) => name === current[index]);
+    const snapshotMatches = snapshot.length === current.length &&
+        snapshot.every((name, index) => name === current[index]);
     if (!snapshotMatches || !queueValid)
         queue = [];
 
@@ -248,7 +274,7 @@ export function selectNextMedia(mode, directoryPath, stateJson, {includeVideos =
         files: current,
         queue,
         last: chosen,
-        updated_at: localIso(now),
+        updated_at: localIso(new Date()),
     };
     return {
         name: chosen,
@@ -258,19 +284,22 @@ export function selectNextMedia(mode, directoryPath, stateJson, {includeVideos =
     };
 }
 
-export function selectNextImage(mode, directoryPath, stateJson, now = new Date()) {
-    return selectNextMedia(mode, directoryPath, stateJson, {includeVideos: false, now});
-}
-
 export class AutoDarkEngine {
     constructor(settings) {
         this._settings = settings;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._background = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
-        this._liveStatus = {state: 'off', reason: null, videoName: null};
+        this._cancellable = new Gio.Cancellable();
+        this._liveStatus = {state: 'off', reason: null};
+        this._runPromise = null;
+        this._pendingRun = null;
     }
 
     dispose() {
+        this._cancellable.cancel();
+        this._cancellable = null;
+        this._pendingRun = null;
+        this._runPromise = null;
         this._settings = null;
         this._interface = null;
         this._background = null;
@@ -304,7 +333,7 @@ export class AutoDarkEngine {
         return mode === 'dark' ? 'night-state' : 'day-state';
     }
 
-    _currentEntryValid(mode) {
+    async _currentEntryValid(mode) {
         const directory = this._settings.get_string(this._directoryKey(mode));
         if (!directory)
             return true;
@@ -317,14 +346,10 @@ export class AutoDarkEngine {
             return false;
 
         const path = GLib.build_filenamev([directory, state.last]);
-        return GLib.file_test(path, GLib.FileTest.IS_REGULAR);
+        return isRegularFileAsync(path, this._cancellable);
     }
 
-    /**
-     * Resolve the live video path selected for `mode` (defaults to current GNOME
-     * color-scheme) from day-dir / night-dir, or null when static wallpaper applies.
-     */
-    resolveLiveVideo(mode = null) {
+    async resolveLiveVideo(mode = null) {
         if (!this._settings || !this._liveEnabled())
             return null;
 
@@ -338,34 +363,74 @@ export class AutoDarkEngine {
             return null;
 
         const path = GLib.build_filenamev([directory, state.last]);
-        return GLib.file_test(path, GLib.FileTest.IS_REGULAR) ? path : null;
+        try {
+            const exists = await isRegularFileAsync(path, this._cancellable);
+            return exists ? path : null;
+        } catch (error) {
+            if (isCancelled(error))
+                return null;
+            throw error;
+        }
     }
 
-    _rotateActive(mode, {imagesOnly = false} = {}) {
+    async _rotateActive(mode) {
         const directory = this._settings.get_string(this._directoryKey(mode));
         if (!directory)
             return false;
 
         const stateKey = this._stateKey(mode);
         const stateJson = this._settings.get_string(stateKey);
-        const includeVideos = !imagesOnly && this._liveEnabled();
-
-        const picked = selectNextMedia(mode, directory, stateJson, {includeVideos, now: new Date()});
-        if (!picked)
+        const picked = await selectNextMediaAsync(mode, directory, stateJson, {
+            includeVideos: this._liveEnabled(),
+            cancellable: this._cancellable,
+        });
+        if (!picked || !this._settings)
             return false;
 
         this._settings.set_string(stateKey, picked.stateJson);
         if (!picked.isVideo) {
             const backgroundKey = mode === 'dark' ? 'picture-uri-dark' : 'picture-uri';
             this._background.set_string(backgroundKey, Gio.File.new_for_path(picked.path).get_uri());
-            console.log(`[auto-dark-mode] ${mode} static wallpaper -> ${picked.name}`);
-        } else {
-            console.log(`[auto-dark-mode] ${mode} live wallpaper -> ${picked.name}`);
         }
         return true;
     }
 
     run({forceSync = false, forceRotate = false} = {}) {
+        if (!this._settings)
+            return Promise.resolve();
+
+        if (this._runPromise) {
+            if (!this._pendingRun) {
+                this._pendingRun = {forceSync, forceRotate};
+            } else {
+                this._pendingRun.forceSync ||= forceSync;
+                this._pendingRun.forceRotate ||= forceRotate;
+            }
+            return this._runPromise;
+        }
+
+        this._runPromise = this._drainRuns({forceSync, forceRotate});
+        return this._runPromise;
+    }
+
+    async _drainRuns(initial) {
+        let next = initial;
+        try {
+            while (next && this._settings && !this._cancellable.is_cancelled()) {
+                await this._runOnce(next);
+                next = this._pendingRun;
+                this._pendingRun = null;
+            }
+        } catch (error) {
+            if (!isCancelled(error))
+                console.error(`[auto-dark-mode] engine error: ${error.message}`);
+        } finally {
+            this._runPromise = null;
+            this._pendingRun = null;
+        }
+    }
+
+    async _runOnce({forceSync = false, forceRotate = false}) {
         if (!this._settings)
             return;
 
@@ -384,7 +449,7 @@ export class AutoDarkEngine {
 
         if (forceRotate && !forceSync) {
             const active = this.currentScheme();
-            if (this._rotateActive(active))
+            if (await this._rotateActive(active) && this._settings)
                 this._settings.set_string('last-rotation', slot);
             this.refreshStatus();
             return;
@@ -398,25 +463,26 @@ export class AutoDarkEngine {
             this._setColorScheme(scheduled.mode);
             this._settings.set_string('last-period', scheduled.key);
             active = scheduled.mode;
-            if (rotateOn || !this._currentEntryValid(active))
-                rotated = this._rotateActive(active);
-            console.log(`[auto-dark-mode] period ${scheduled.key} -> ${scheduled.mode} theme` +
-                (rotated ? ' + wallpaper' : ''));
+            if (rotateOn || !(await this._currentEntryValid(active)))
+                rotated = await this._rotateActive(active);
         } else {
             active = this.currentScheme();
             const dueBySlot = rotateOn && slot !== this._settings.get_string('last-rotation');
-            const needsRecovery = !this._currentEntryValid(active);
+            const needsRecovery = !(await this._currentEntryValid(active));
             if (dueBySlot || needsRecovery)
-                rotated = this._rotateActive(active);
+                rotated = await this._rotateActive(active);
         }
+
+        if (!this._settings)
+            return;
 
         if (rotated)
             this._settings.set_string('last-rotation', slot);
 
-        // Seed the other slot once so both modes start with a ready wallpaper.
+        // Seed the opposite mode once so both themes start with a ready wallpaper.
         const other = active === 'dark' ? 'light' : 'dark';
         if (!this._settings.get_string(this._stateKey(other)))
-            this._rotateActive(other);
+            await this._rotateActive(other);
 
         this.refreshStatus();
     }
@@ -440,10 +506,10 @@ export class AutoDarkEngine {
         const liveSuffix = this._formatLiveSuffix(liveStatus);
 
         if (!this._settings.get_boolean('enabled'))
-            return liveSuffix ? `已暂停 · ${liveSuffix}` : '已暂停';
+            return liveSuffix ? `${_('Paused')} · ${liveSuffix}` : _('Paused');
 
-        const scheduledLabel = scheduled.mode === 'dark' ? '夜间时段' : '日间时段';
-        const activeLabel = active === 'dark' ? '深色' : '浅色';
+        const scheduledLabel = scheduled.mode === 'dark' ? _('Night') : _('Day');
+        const activeLabel = active === 'dark' ? _('Dark') : _('Light');
 
         if (liveSuffix)
             return `${scheduledLabel} · ${activeLabel} · ${liveSuffix}`;
@@ -452,23 +518,23 @@ export class AutoDarkEngine {
         let suffix = '';
         if (remaining !== null) {
             suffix = remaining > 0
-                ? ` · 本轮剩 ${remaining} 张`
-                : ' · 本轮已轮完';
+                ? ` · ${ngettext('%d left', '%d left', remaining).replace('%d', String(remaining))}`
+                : ` · ${_('Round complete')}`;
         }
-        return `${scheduledLabel} · 当前${activeLabel}${suffix}`;
+        return `${scheduledLabel} · ${activeLabel}${suffix}`;
     }
 
     _formatLiveSuffix(liveStatus) {
         if (!liveStatus || liveStatus.state === 'off')
             return '';
         if (liveStatus.state === 'playing')
-            return '动态壁纸播放中';
+            return _('Live playing');
         if (liveStatus.state === 'paused') {
             if (liveStatus.reason === 'battery')
-                return '动态暂停（电池）';
+                return _('Live paused (battery)');
             if (liveStatus.reason === 'fullscreen')
-                return '动态暂停（全屏/最大化）';
-            return '动态已暂停';
+                return _('Live paused (covered)');
+            return _('Live paused');
         }
         return '';
     }

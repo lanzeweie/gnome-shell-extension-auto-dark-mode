@@ -1,0 +1,216 @@
+# Simplified Chinese translation for Auto Dark Mode GNOME Shell Extension.
+# Copyright (C) 2026 zhoujinhan
+# This file is distributed under the same license as the auto-dark-mode package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: auto-dark-mode 2.0.0\n"
+"Report-Msgid-Bugs-To: https://github.com/lanzeweie/gnome-shell-extension-auto-dark-mode/issues\n"
+"POT-Creation-Date: 2026-12-26 22:20+0800\n"
+"PO-Revision-Date: 2026-12-26 22:20+0800\n"
+"Last-Translator: zhoujinhan\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: engine.js
+msgid "Paused"
+msgstr "已暂停"
+
+#: engine.js
+msgid "Night"
+msgstr "夜间时段"
+
+#: engine.js
+msgid "Day"
+msgstr "日间时段"
+
+#: engine.js
+msgid "Dark"
+msgstr "深色"
+
+#: engine.js
+msgid "Light"
+msgstr "浅色"
+
+#: engine.js
+#, javascript-format
+msgid "%d left"
+msgid_plural "%d left"
+msgstr[0] "本轮剩 %d 张"
+
+#: engine.js
+msgid "Round complete"
+msgstr "本轮已轮完"
+
+#: engine.js
+msgid "Live playing"
+msgstr "动态壁纸播放中"
+
+#: engine.js
+msgid "Live paused (battery)"
+msgstr "动态暂停（电池）"
+
+#: engine.js
+msgid "Live paused (covered)"
+msgstr "动态暂停（全屏/最大化）"
+
+#: engine.js
+msgid "Live paused"
+msgstr "动态已暂停"
+
+#: extension.js prefs.js live/liveWallpaper.js
+msgid "Auto Dark Mode"
+msgstr "自动深浅色"
+
+#: extension.js
+msgid "Live Wallpaper"
+msgstr "动态壁纸"
+
+#: extension.js
+msgid "Next Wallpaper"
+msgstr "立即更换壁纸"
+
+#: extension.js
+msgid "Restore Auto Scheme"
+msgstr "恢复自动配色"
+
+#: extension.js
+msgid "Settings…"
+msgstr "设置…"
+
+#: extension.js
+msgid "Active"
+msgstr "运行中"
+
+#: live/liveWallpaper.js
+msgid "mpv was not found; keeping the static wallpaper"
+msgstr "未找到 mpv，已保持静态壁纸"
+
+#: live/liveWallpaper.js
+msgid "Live wallpaper mpv exited unexpectedly; reverted to static wallpaper"
+msgstr "动态壁纸 mpv 异常退出，已回退静态壁纸"
+
+#: live/liveWallpaper.js
+msgid "Live wallpaper window timed out; reverted to static wallpaper"
+msgstr "动态壁纸窗口挂载超时，已回退静态壁纸"
+
+#: live/liveWallpaper.js
+#, javascript-format
+msgid "Failed to start live wallpaper: %s"
+msgstr "动态壁纸启动失败：%s"
+
+#: prefs.js
+msgid "Use HH:MM time format, for example 07:00"
+msgstr "时间格式应为 HH:MM，例如 07:00"
+
+#: prefs.js
+msgid "Choose folder"
+msgstr "选择文件夹"
+
+#: prefs.js
+msgid "Path does not exist or is not a folder"
+msgstr "这个目录不存在，或者不是文件夹"
+
+#: prefs.js
+msgid "Status"
+msgstr "当前状态"
+
+#: prefs.js
+msgid "Current Status"
+msgstr "运行状态"
+
+#: prefs.js
+msgid "Shown while the extension is enabled"
+msgstr "扩展启用后显示"
+
+#: prefs.js
+msgid "Schedule"
+msgstr "自动切换"
+
+#: prefs.js
+msgid "Light scheme applies from day start to night start; dark applies otherwise. Format: HH:MM (cross-midnight supported)."
+msgstr "白天开始到夜间开始之间为浅色，其余时间为深色。时间格式 HH:MM，允许跨午夜。"
+
+#: prefs.js
+msgid "Enable Auto Dark Mode"
+msgstr "启用自动深浅色"
+
+#: prefs.js
+msgid "Disable to pause scheduled theme switching and wallpaper rotation"
+msgstr "关闭后不再自动切换主题或定时轮换壁纸"
+
+#: prefs.js
+msgid "Day Start Time"
+msgstr "白天开始时间"
+
+#: prefs.js
+msgid "Night Start Time"
+msgstr "夜间开始时间"
+
+#: prefs.js
+msgid "Day & Night Wallpaper Folders"
+msgstr "日夜壁纸目录"
+
+#: prefs.js
+msgid "Both static images and videos (.mp4/.webm/.mkv/.mov) are supported in each folder."
+msgstr "日间与夜间目录同时支持静态图片与视频（.mp4/.webm/.mkv/.mov）。"
+
+#: prefs.js
+msgid "Rotate Wallpapers"
+msgstr "自动轮换壁纸"
+
+#: prefs.js
+msgid "Rotation Interval (minutes)"
+msgstr "轮换间隔（分钟）"
+
+#: prefs.js
+msgid "Aligned to local midnight"
+msgstr "从 00:00 起按间隔对齐触发"
+
+#: prefs.js
+msgid "Day Wallpaper Folder"
+msgstr "日间壁纸目录"
+
+#: prefs.js
+msgid "Night Wallpaper Folder"
+msgstr "夜间壁纸目录"
+
+#: prefs.js
+msgid "Live Video Wallpapers"
+msgstr "动态壁纸"
+
+#: prefs.js
+msgid "Videos in the day/night folders are rendered with mpv on Wayland without overwriting static fallback wallpapers."
+msgstr "目录轮换到视频时通过 mpv 在 Wayland 渲染，不覆盖原生静态壁纸。"
+
+#: prefs.js
+msgid "mpv was not found in PATH. Install mpv to play video files from your wallpaper folders."
+msgstr "未检测到 mpv，请先安装 mpv 后再播放目录中的视频壁纸。"
+
+#: prefs.js
+msgid "Enable Live Wallpapers"
+msgstr "启用动态壁纸"
+
+#: prefs.js
+msgid "When off, video files are skipped and mpv is stopped immediately"
+msgstr "关闭后跳过目录中的视频文件，并立即停止 mpv"
+
+#: prefs.js
+msgid "Pause When Desktop Is Covered"
+msgstr "全屏或最大化窗口时暂停"
+
+#: prefs.js
+msgid "Stop mpv while a fullscreen or maximized window covers the desktop"
+msgstr "桌面被窗口完全遮挡时停止 mpv 省电并露出底层静态壁纸"
+
+#: prefs.js
+msgid "Pause on Battery Power"
+msgstr "使用电池时暂停"
+
+#: prefs.js
+msgid "Stop mpv while running on battery and show the static fallback wallpaper"
+msgstr "脱离电源时自动停播动态壁纸，无缝显示底层静态壁纸"

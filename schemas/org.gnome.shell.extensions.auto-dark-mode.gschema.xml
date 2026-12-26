@@ -72,11 +72,6 @@
       <summary>Night wallpaper queue state</summary>
       <description>Internal JSON state of the night wallpaper queue.</description>
     </key>
-    <key name="action-request" type="s">
-      <default>''</default>
-      <summary>Requested one-shot action</summary>
-      <description>Internal command channel from preferences: rotate or sync.</description>
-    </key>
     <key name="status-text" type="s">
       <default>''</default>
       <summary>Current status text</summary>

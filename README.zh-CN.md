@@ -14,15 +14,15 @@
 - **尊重时段内手动改色**：同一时段内手动切换系统配色后，扩展不会在下一次 15 秒轮询时强行覆盖；可在菜单中点击「恢复自动配色」回到计划配色。
 - **单一壁纸源（日/夜目录统一支持图片与视频）**：以 `day-dir` 和 `night-dir` 作为唯一壁纸源，同时支持静态图片（`.jpg` / `.jpeg` / `.png` / `.webp` / `.jxl`）与视频（`.mp4` / `.webm` / `.mkv` / `.mov`）：目录里只放视频即动态单播/视频轮播，图片与视频混放即自动混播，一轮内不重复、目录变化自动重排。
 - **内置 Wayland 动态视频壁纸**：轮换到视频时基于 `mpv` + `Clutter.Clone` 在 GNOME 51 Wayland 下原生硬解渲染，绝不覆盖静态 `picture-uri` / `picture-uri-dark` 兜底壁纸；懒加载窗口过滤器并采用事件驱动的全屏/最大化与电池自动暂停。
-- **快捷设置与首选项界面**：在 Quick Settings 面板提供总开关、动态壁纸快捷开关、即时换图与恢复配色入口，并提供 Adwaita 图形配置窗口。
-- **旧版状态一次性迁移**：首次启用时自动导入旧 systemd 用户定时器留下的洗牌队列与时段状态（详见 [docs/zh-CN/legacy-migration.md](docs/zh-CN/legacy-migration.md)）。
+- **快捷设置与首选项界面**：在 Quick Settings 面板提供总开关、动态壁纸快捷开关、即时换图与恢复配色入口，并提供基于标准 `settings.bind()` 的 Adwaita 图形配置窗口。
+- **国际化（gettext）**：源码默认英文，内置简体中文（`po/zh_CN.po`）翻译，按 `gettext-domain` 自动加载。
 
 ## 适用环境
 
 - **GNOME Shell 版本**：`metadata.json` 仅声明支持 GNOME Shell `51`（`"shell-version": ["51"]`）。
 - **动态壁纸可选依赖**：`mpv`（需在 Wayland 会话下运行；未安装或关闭动态壁纸时，扩展纯静态运行，不启动外部进程也不挂载窗口钩子）。
-- **界面语言**：所有界面文案与状态提示均为中文硬编码，暂不支持多语言 / gettext。
-- **安装工具依赖**：运行 `install.sh` 需要 `bash`、`install` 和 `glib-compile-schemas`（GLib 工具包）。
+- **界面语言**：标准英文源码 + 简体中文（`po/zh_CN.po`）gettext 翻译。
+- **安装工具依赖**：运行 `install.sh` 需要 `bash`、`install`、`glib-compile-schemas`，以及可选的 `msgfmt`（用于编译翻译）。
 - **壁纸目录**：`day-dir` 与 `night-dir` 默认为空字符串 `''`，在首选项中设置目录前会安全跳过壁纸轮换，仅切换深浅色主题。
 
 ## 安装、更新与卸载
@@ -64,7 +64,7 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 
 ## 设置项速查
 
-下表列出 10 个用户可改项（另含 6 个内部状态键，完整定义见 `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`）。
+下表列出 10 个用户可改项（另含 5 个内部状态键，完整定义见 `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`）。
 
 | 键名 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |

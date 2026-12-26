@@ -9,20 +9,24 @@
 - **许可证**：仓库采用 `GPL-2.0-or-later`（见根目录 [LICENSE](../../LICENSE)），与 GNOME Shell 兼容。
 - **`metadata.json`**：
   - `url` 指向 `https://github.com/lanzeweie/gnome-shell-extension-auto-dark-mode`。
-  - **不要**手动填写整数 `version` 字段（由 EGO 上传后自动分配），仅维护 `version-name`（如 `"1.0.0"`）。
+  - **不要**手动填写整数 `version` 字段（由 EGO 上传后自动分配），仅维护 `version-name`（如 `"2.0.0"`）。
   - `shell-version` 只保留稳定版本号（当前为 `["51"]`）。
-- **默认配置**：`day-dir` 与 `night-dir` 默认值均为空字符串 `''`，不含本机个人路径。
+  - `gettext-domain` 为 `"auto-dark-mode@zhoujinhan"`。
+  - `description` 已注明动态视频壁纸的可选 `mpv` 依赖。
+- **Schema 校验**：执行 `glib-compile-schemas --strict --dry-run schemas`，确认 `day-dir` 与 `night-dir` 默认值为 `''`。
 
 ## 打包命令
 
-`gnome-extensions pack` 默认只收录 `metadata.json`、`extension.js`、`prefs.js` 和指定 schema，**不会自动带上 `engine.js`**，必须显式传 `--extra-source=engine.js`：
+`gnome-extensions pack` 默认收录 `metadata.json`、`extension.js`、`prefs.js`，并通过 `--podir=po` 编译 `locale/` 翻译文件，额外源码目录与模块需显式传入：
 
 ```bash
 gnome-extensions pack . \
   --force \
   --out-dir . \
   --schema schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml \
-  --extra-source=engine.js
+  --podir=po \
+  --extra-source=engine.js \
+  --extra-source=live
 ```
 
 命令会在当前目录生成 `auto-dark-mode@zhoujinhan.shell-extension.zip`（已被 `.gitignore` 忽略）。
@@ -33,13 +37,17 @@ gnome-extensions pack . \
 unzip -l auto-dark-mode@zhoujinhan.shell-extension.zip
 ```
 
-确认仅包含以下 5 个文件（不含 `install.sh`、`gschemas.compiled`、`.po` 或 `docs/`）：
+确认仅包含以下文件（不含 `install.sh`、`gschemas.compiled`、`.po` 或 `docs/`）：
 
 - `metadata.json`
 - `extension.js`
 - `prefs.js`
 - `engine.js`
+- `live/liveWallpaper.js`
+- `live/pauseMonitor.js`
+- `live/windowFilter.js`
 - `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`
+- `locale/zh_CN/LC_MESSAGES/auto-dark-mode@zhoujinhan.mo`
 
 ## 上传到 extensions.gnome.org
 
@@ -53,12 +61,6 @@ unzip -l auto-dark-mode@zhoujinhan.shell-extension.zip
 1. 修改 `metadata.json` 中的 `version-name`，同步更新 [CHANGELOG.md](../../CHANGELOG.md) 与 [CHANGELOG.zh-CN.md](../../CHANGELOG.zh-CN.md)。
 2. 重新执行上述打包命令并核对 `unzip -l`。
 3. 重新上传 zip，EGO 会自动递增内部整数 `version`。
-
-## 给审查员的简短自述（参考）
-
-如果审查过程中需要简述扩展结构，可直接附下面这段（英文版见 [docs/publishing.md](../publishing.md#reviewer-note-template)）：
-
-> 本扩展按用户自定义时段切换 `org.gnome.desktop.interface` 的 `color-scheme`，并在两个用户目录之间分别维护不重复洗牌队列，更新 `picture-uri` / `picture-uri-dark`。核心调度与队列逻辑在 `engine.js`，`extension.js` 提供 Quick Settings 开关和 15 秒定时器并在 `disable()` 中清理所有信号与主循环源，`prefs.js` 提供 Libadwaita 首选项并通过 `action-request` 键向运行中的扩展派发一次性操作。
 
 ## 相关文档
 

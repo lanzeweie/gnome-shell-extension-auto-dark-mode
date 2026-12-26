@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {RENDERER_WINDOW_PREFIX} from './liveWallpaper.js';
@@ -10,15 +11,12 @@ const FILL_COVERAGE_THRESHOLD = 0.96;
 
 /**
  * Event-driven auto-pause monitor for live wallpapers.
- *
- * Replaces 500ms timer polling with Mutter/Shell/UPower signals so idle CPU
- * stays at zero. Only connects signals when live wallpaper playback is armed.
+ * Connects Mutter and UPower signals only while a live wallpaper is armed.
  */
 export class PauseMonitor {
     constructor(settings, onPauseChanged) {
         this._settings = settings;
         this._onPauseChanged = onPauseChanged;
-        this._active = false;
         this._paused = false;
         this._reason = null; // 'battery' | 'fullscreen' | null
         this._onBattery = false;
@@ -38,9 +36,8 @@ export class PauseMonitor {
     }
 
     start() {
-        if (this._active)
+        if (this._signals.length > 0)
             return;
-        this._active = true;
 
         this._initBatteryAsync();
         this._connectSignals();
@@ -48,10 +45,6 @@ export class PauseMonitor {
     }
 
     stop() {
-        if (!this._active)
-            return;
-        this._active = false;
-
         if (this._debounceId) {
             GLib.Source.remove(this._debounceId);
             this._debounceId = null;
@@ -70,7 +63,7 @@ export class PauseMonitor {
     }
 
     evaluateNow() {
-        if (!this._active || !this._settings)
+        if (this._signals.length === 0 || !this._settings)
             return;
         if (this._debounceId) {
             GLib.Source.remove(this._debounceId);
@@ -80,10 +73,12 @@ export class PauseMonitor {
     }
 
     _scheduleEvaluate() {
-        if (!this._active)
+        if (this._signals.length === 0)
             return;
-        if (this._debounceId)
+        if (this._debounceId) {
             GLib.Source.remove(this._debounceId);
+            this._debounceId = null;
+        }
         this._debounceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, DEBOUNCE_MS, () => {
             this._debounceId = null;
             this._evaluate();
@@ -92,10 +87,7 @@ export class PauseMonitor {
     }
 
     _connect(obj, signal, handler) {
-        if (!obj)
-            return;
-        const id = obj.connect(signal, handler);
-        this._signals.push([obj, id]);
+        this._signals.push([obj, obj.connect(signal, handler)]);
     }
 
     _connectSignals() {
@@ -113,13 +105,8 @@ export class PauseMonitor {
     }
 
     _disconnectSignals() {
-        for (const [obj, id] of this._signals) {
-            try {
-                obj.disconnect(id);
-            } catch {
-                // Ignore if source was already disposed.
-            }
-        }
+        for (const [obj, id] of this._signals)
+            obj.disconnect(id);
         this._signals = [];
     }
 
@@ -136,14 +123,14 @@ export class PauseMonitor {
             (_source, result) => {
                 try {
                     const proxy = Gio.DBusProxy.new_for_bus_finish(result);
-                    if (!this._active)
+                    if (this._signals.length === 0)
                         return;
                     this._upower = proxy;
                     this._onBattery = Boolean(
                         proxy.get_cached_property('OnBattery')?.deep_unpack());
                     this._upowerSignalId = proxy.connect('g-properties-changed', () => {
                         const onBattery = Boolean(
-                            this._upower?.get_cached_property('OnBattery')?.deep_unpack());
+                            this._upower.get_cached_property('OnBattery')?.deep_unpack());
                         if (onBattery !== this._onBattery) {
                             this._onBattery = onBattery;
                             this._evaluate();
@@ -151,8 +138,10 @@ export class PauseMonitor {
                     });
                     this._evaluate();
                 } catch (error) {
-                    if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        console.warn(`[auto-dark-mode] UPower monitor unavailable: ${error.message}`);
+                    if (error instanceof GLib.Error &&
+                        error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        return;
+                    console.warn(`[auto-dark-mode] UPower monitor unavailable: ${error.message}`);
                 }
             },
         );
@@ -164,11 +153,7 @@ export class PauseMonitor {
             this._upowerCancellable = null;
         }
         if (this._upower && this._upowerSignalId) {
-            try {
-                this._upower.disconnect(this._upowerSignalId);
-            } catch {
-                // Ignore.
-            }
+            this._upower.disconnect(this._upowerSignalId);
             this._upowerSignalId = null;
         }
         this._upower = null;
@@ -176,7 +161,7 @@ export class PauseMonitor {
     }
 
     _evaluate() {
-        if (!this._active || !this._settings)
+        if (this._signals.length === 0 || !this._settings)
             return;
 
         const pauseOnBattery = this._settings.get_boolean('live-pause-on-battery');
@@ -194,7 +179,7 @@ export class PauseMonitor {
 
         this._paused = nextPaused;
         this._reason = nextReason;
-        this._onPauseChanged?.(this._paused, this._reason);
+        this._onPauseChanged(this._paused, this._reason);
     }
 
     _hasCoveringWindow() {
@@ -222,15 +207,10 @@ export class PauseMonitor {
                 winType !== Meta.WindowType.MODAL_DIALOG)
                 continue;
 
-            // Any true fullscreen app/game/video pauses immediately.
             if (metaWin.is_fullscreen())
                 return true;
 
-            const isMaximized = Boolean(
-                (typeof metaWin.is_maximized === 'function' && metaWin.is_maximized()) ||
-                (typeof metaWin.get_maximize_flags === 'function' &&
-                    metaWin.get_maximize_flags() === Meta.MaximizeFlags.BOTH));
-
+            const isMaximized = metaWin.get_maximize_flags() === Meta.MaximizeFlags.BOTH;
             if (isMaximized || this._fillsCurrentMonitor(metaWin)) {
                 const monitorIndex = metaWin.get_monitor();
                 if (monitorIndex >= 0)
@@ -244,15 +224,11 @@ export class PauseMonitor {
     }
 
     _fillsCurrentMonitor(metaWin) {
-        try {
-            const frame = metaWin.get_frame_rect();
-            const workArea = metaWin.get_work_area_current_monitor();
-            if (!frame || !workArea || workArea.width <= 0 || workArea.height <= 0)
-                return false;
-            return frame.width >= workArea.width * FILL_COVERAGE_THRESHOLD &&
-                frame.height >= workArea.height * FILL_COVERAGE_THRESHOLD;
-        } catch {
+        const frame = metaWin.get_frame_rect();
+        const workArea = metaWin.get_work_area_current_monitor();
+        if (!frame || !workArea || workArea.width <= 0 || workArea.height <= 0)
             return false;
-        }
+        return frame.width >= workArea.width * FILL_COVERAGE_THRESHOLD &&
+            frame.height >= workArea.height * FILL_COVERAGE_THRESHOLD;
     }
 }

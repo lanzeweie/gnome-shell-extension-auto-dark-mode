@@ -2,12 +2,12 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
-import {AutoDarkEngine, migrateLegacyState} from './engine.js';
+import {AutoDarkEngine} from './engine.js';
 import {LiveWallpaper} from './live/liveWallpaper.js';
 import {PauseMonitor} from './live/pauseMonitor.js';
 
@@ -15,35 +15,33 @@ const TICK_SECONDS = 15;
 
 const AutoDarkToggle = GObject.registerClass(
 class AutoDarkToggle extends QuickSettings.QuickMenuToggle {
-    _init(extension) {
-        super._init({
-            title: '自动深浅色',
+    constructor(settings, callbacks) {
+        super({
+            title: _('Auto Dark Mode'),
             toggleMode: false,
         });
 
-        this._extension = extension;
-        this._settings = extension._settings;
+        this._settings = settings;
+        this._callbacks = callbacks;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-        this._syncingLiveSwitch = false;
 
-        this.menu.setHeader('weather-clear-night-symbolic', '自动深浅色', null);
+        this.menu.setHeader('weather-clear-night-symbolic', _('Auto Dark Mode'), null);
 
         this._liveItem = new PopupMenu.PopupSwitchMenuItem(
-            '动态壁纸',
+            _('Live Wallpaper'),
             this._settings.get_boolean('live-wallpaper-enabled'),
         );
-        this._liveItem.connect('toggled', (_item, state) => {
-            if (this._syncingLiveSwitch || !this._settings)
-                return;
-            this._settings.set_boolean('live-wallpaper-enabled', state);
-        });
+        this._liveItem.connectObject('toggled', (_item, state) => {
+            if (this._settings.get_boolean('live-wallpaper-enabled') !== state)
+                this._settings.set_boolean('live-wallpaper-enabled', state);
+        }, this);
         this.menu.addMenuItem(this._liveItem);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction('立即更换壁纸', () => this._extension.requestAction('rotate'));
-        this.menu.addAction('恢复自动配色', () => this._extension.requestAction('sync'));
+        this.menu.addAction(_('Next Wallpaper'), () => this._callbacks.onRotate());
+        this.menu.addAction(_('Restore Auto Scheme'), () => this._callbacks.onSync());
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._settingsItem = this.menu.addAction('设置…', () => this._extension.openPreferencesWindow());
+        this._settingsItem = this.menu.addAction(_('Settings…'), () => this._callbacks.onOpenPrefs());
         this._settingsItem.visible = Main.sessionMode.allowSettings;
 
         this.connectObject('clicked', () => {
@@ -62,42 +60,36 @@ class AutoDarkToggle extends QuickSettings.QuickMenuToggle {
     }
 
     _sync() {
-        if (!this._settings)
-            return;
-
         const enabled = this._settings.get_boolean('enabled');
         const liveEnabled = this._settings.get_boolean('live-wallpaper-enabled');
         const dark = this._interface.get_string('color-scheme') === 'prefer-dark';
-        this.checked = enabled;
-        this.set_property('icon-name', dark ? 'weather-clear-night-symbolic' : 'weather-clear-symbolic');
-        this.subtitle = this._settings.get_string('status-text') || (enabled ? '运行中' : '已暂停');
 
-        this._syncingLiveSwitch = true;
-        try {
+        this.checked = enabled;
+        this.iconName = dark ? 'weather-clear-night-symbolic' : 'weather-clear-symbolic';
+        this.subtitle = this._settings.get_string('status-text') || (enabled ? _('Active') : _('Paused'));
+
+        if (this._liveItem.state !== liveEnabled)
             this._liveItem.setToggleState(liveEnabled);
-        } finally {
-            this._syncingLiveSwitch = false;
-        }
     }
 
     destroy() {
-        if (this._settings)
-            this._settings.disconnectObject(this);
-        if (this._interface)
-            this._interface.disconnectObject(this);
+        this._settings?.disconnectObject(this);
+        this._interface?.disconnectObject(this);
+        this._liveItem?.disconnectObject(this);
         this._settings = null;
         this._interface = null;
-        this._extension = null;
+        this._callbacks = null;
         this._liveItem = null;
+        this._settingsItem = null;
         super.destroy();
     }
 });
 
 const AutoDarkIndicator = GObject.registerClass(
 class AutoDarkIndicator extends QuickSettings.SystemIndicator {
-    _init(extension) {
-        super._init();
-        this._toggle = new AutoDarkToggle(extension);
+    constructor(settings, callbacks) {
+        super();
+        this._toggle = new AutoDarkToggle(settings, callbacks);
         this.quickSettingsItems.push(this._toggle);
     }
 
@@ -113,133 +105,114 @@ export default class AutoDarkModeExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-        migrateLegacyState(this._settings);
+        this._targetVideo = null;
+        this._syncToken = 0;
 
         this._engine = new AutoDarkEngine(this._settings);
         this._liveWallpaper = new LiveWallpaper({
             onStateChanged: () => this._refreshLiveStatus(),
         });
         this._pauseMonitor = new PauseMonitor(this._settings, () => {
-            this._syncLiveWallpaper();
+            this._applyPauseState();
         });
 
-        this._indicator = new AutoDarkIndicator(this);
+        this._indicator = new AutoDarkIndicator(this._settings, {
+            onRotate: () => this._runAndSync({forceRotate: true, clearFailure: true}),
+            onSync: () => this._runAndSync({forceSync: true, clearFailure: true}),
+            onOpenPrefs: () => this._openPreferencesWindow(),
+        });
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
 
         this._signalIds = [];
         const watchedKeys = [
             'enabled', 'day-start', 'night-start', 'day-dir', 'night-dir',
-            'rotate-wallpaper', 'rotate-interval-minutes', 'action-request',
+            'rotate-wallpaper', 'rotate-interval-minutes',
             'live-wallpaper-enabled', 'live-pause-on-fullscreen', 'live-pause-on-battery',
         ];
-        for (const key of watchedKeys) {
+        for (const key of watchedKeys)
             this._signalIds.push(this._settings.connect(`changed::${key}`, () => this._onSettingsChanged(key)));
-        }
 
         this._colorSchemeSignalId = this._interface.connect('changed::color-scheme', () => {
-            this._engine?.run();
-            this._syncLiveWallpaper();
+            this._runAndSync();
         });
 
-        this._engine.run();
-        this._syncLiveWallpaper();
+        this._runAndSync();
 
         this._timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, TICK_SECONDS, () => {
-            this._engine?.run();
-            this._syncLiveWallpaper();
+            this._runAndSync();
             return GLib.SOURCE_CONTINUE;
         });
     }
 
     disable() {
+        this._syncToken++;
+        this._targetVideo = null;
+
         if (this._timeoutId) {
             GLib.Source.remove(this._timeoutId);
             this._timeoutId = null;
         }
-        if (this._colorSchemeSignalId && this._interface) {
+        if (this._colorSchemeSignalId) {
             this._interface.disconnect(this._colorSchemeSignalId);
             this._colorSchemeSignalId = null;
         }
-        if (this._signalIds && this._settings) {
+        if (this._signalIds) {
             for (const id of this._signalIds)
                 this._settings.disconnect(id);
-            this._signalIds = [];
+            this._signalIds = null;
         }
-        if (this._pauseMonitor) {
-            this._pauseMonitor.destroy();
-            this._pauseMonitor = null;
-        }
-        if (this._liveWallpaper) {
-            this._liveWallpaper.destroy();
-            this._liveWallpaper = null;
-        }
-        if (this._indicator) {
-            this._indicator.destroy();
-            this._indicator = null;
-        }
-        if (this._engine) {
-            this._engine.dispose();
-            this._engine = null;
-        }
+
+        this._pauseMonitor?.destroy();
+        this._pauseMonitor = null;
+        this._liveWallpaper?.destroy();
+        this._liveWallpaper = null;
+        this._indicator?.destroy();
+        this._indicator = null;
+        this._engine?.dispose();
+        this._engine = null;
         this._interface = null;
         this._settings = null;
     }
 
-    requestAction(action) {
-        this._settings.set_string('action-request', `${action}:${Date.now()}`);
-    }
-
-    openPreferencesWindow() {
+    _openPreferencesWindow() {
         this.openPreferences();
-        const quickSettings = Main.panel.statusArea.quickSettings;
-        try {
-            quickSettings.menu.close({fadeOnly: true});
-        } catch {
-            quickSettings.menu.close();
-        }
+        Main.panel.statusArea.quickSettings.menu.close();
     }
 
     _onSettingsChanged(key) {
+        if (key === 'live-pause-on-fullscreen' || key === 'live-pause-on-battery') {
+            this._pauseMonitor.evaluateNow();
+            this._applyPauseState();
+            return;
+        }
+
+        this._runAndSync({clearFailure: key === 'live-wallpaper-enabled'});
+    }
+
+    async _runAndSync({forceSync = false, forceRotate = false, clearFailure = false} = {}) {
         if (!this._engine)
             return;
 
-        if (key === 'action-request') {
-            const value = this._settings.get_string('action-request');
-            if (!value)
-                return;
-            this._settings.set_string('action-request', '');
-            if (value.startsWith('sync'))
-                this._engine.run({forceSync: true});
-            else if (value.startsWith('rotate'))
-                this._engine.run({forceRotate: true});
-            this._syncLiveWallpaper({clearFailure: true});
+        await this._engine.run({forceSync, forceRotate});
+        if (!this._engine)
             return;
-        }
 
-        if (key === 'live-pause-on-fullscreen' || key === 'live-pause-on-battery') {
-            this._pauseMonitor?.evaluateNow();
-            this._syncLiveWallpaper();
-            return;
-        }
-
-        if (key === 'live-wallpaper-enabled') {
-            this._engine.run();
-            this._syncLiveWallpaper({clearFailure: true});
-            return;
-        }
-
-        this._engine.run();
-        this._syncLiveWallpaper();
+        await this._syncLiveWallpaper({clearFailure});
     }
 
-    _syncLiveWallpaper({clearFailure = false} = {}) {
-        if (!this._engine || !this._liveWallpaper || !this._pauseMonitor)
+    async _syncLiveWallpaper({clearFailure = false} = {}) {
+        if (!this._engine)
             return;
 
         if (clearFailure)
             this._liveWallpaper.clearFailure();
 
-        const targetVideo = this._engine.resolveLiveVideo();
+        const token = ++this._syncToken;
+        const targetVideo = await this._engine.resolveLiveVideo();
+        if (!this._engine || token !== this._syncToken)
+            return;
+
+        this._targetVideo = targetVideo;
         if (!targetVideo) {
             this._pauseMonitor.stop();
             this._liveWallpaper.stop();
@@ -249,26 +222,28 @@ export default class AutoDarkModeExtension extends Extension {
 
         this._pauseMonitor.start();
         this._pauseMonitor.evaluateNow();
+        this._applyPauseState();
+    }
+
+    _applyPauseState() {
+        if (!this._engine || !this._targetVideo)
+            return;
 
         if (this._pauseMonitor.isPaused)
             this._liveWallpaper.stop();
         else
-            this._liveWallpaper.start(targetVideo);
+            this._liveWallpaper.start(this._targetVideo);
 
         this._refreshLiveStatus();
     }
 
     _refreshLiveStatus() {
-        if (!this._engine || !this._liveWallpaper || !this._pauseMonitor)
+        if (!this._engine)
             return;
 
-        const targetVideo = this._engine.resolveLiveVideo();
         let state = 'off';
         let reason = null;
-        let videoName = null;
-
-        if (targetVideo) {
-            videoName = GLib.path_get_basename(targetVideo);
+        if (this._targetVideo) {
             if (this._pauseMonitor.isPaused) {
                 state = 'paused';
                 reason = this._pauseMonitor.reason;
@@ -277,6 +252,6 @@ export default class AutoDarkModeExtension extends Extension {
             }
         }
 
-        this._engine.refreshStatus({state, reason, videoName});
+        this._engine.refreshStatus({state, reason});
     }
 }

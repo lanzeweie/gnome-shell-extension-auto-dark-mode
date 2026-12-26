@@ -9,20 +9,24 @@ This document covers how to package a release bundle and submit it to [extension
 - **License**: The repository ships under `GPL-2.0-or-later` (see [LICENSE](../LICENSE)), compatible with GNOME Shell.
 - **`metadata.json`**:
   - `url` points to `https://github.com/lanzeweie/gnome-shell-extension-auto-dark-mode`.
-  - Do **not** add an integer `version` field; EGO assigns it on upload. Use `version-name` for human-readable releases (e.g. `"1.0.0"`).
+  - Do **not** add an integer `version` field; EGO assigns it on upload. Use `version-name` for human-readable releases (e.g. `"2.0.0"`).
   - `shell-version` lists stable GNOME Shell versions only (`["51"]`).
-- **Schema defaults**: `day-dir` and `night-dir` default to `''` (empty string) with no machine-specific paths.
+  - `gettext-domain` is `"auto-dark-mode@zhoujinhan"`.
+  - `description` documents the optional `mpv` dependency for live video wallpapers.
+- **Schema validation**: Run `glib-compile-schemas --strict --dry-run schemas` (or compile to a temporary directory) and ensure `day-dir` / `night-dir` default to `''`.
 
 ## Building the Release Zip
 
-`gnome-extensions pack` automatically includes `metadata.json`, `extension.js`, `prefs.js`, and the specified schema, but it does **not** auto-discover `engine.js`. Pass `--extra-source=engine.js` explicitly:
+`gnome-extensions pack` automatically includes `metadata.json`, `extension.js`, `prefs.js`, and compiles translations from `--podir=po` into `locale/`, but extra source modules must be passed explicitly:
 
 ```bash
 gnome-extensions pack . \
   --force \
   --out-dir . \
   --schema schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml \
-  --extra-source=engine.js
+  --podir=po \
+  --extra-source=engine.js \
+  --extra-source=live
 ```
 
 This creates `auto-dark-mode@zhoujinhan.shell-extension.zip` (ignored by `.gitignore`).
@@ -39,7 +43,11 @@ Expected files (and nothing else—no `install.sh`, `gschemas.compiled`, `.po`, 
 - `extension.js`
 - `prefs.js`
 - `engine.js`
+- `live/liveWallpaper.js`
+- `live/pauseMonitor.js`
+- `live/windowFilter.js`
 - `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`
+- `locale/zh_CN/LC_MESSAGES/auto-dark-mode@zhoujinhan.mo`
 
 ## Uploading to extensions.gnome.org
 
@@ -53,12 +61,6 @@ Expected files (and nothing else—no `install.sh`, `gschemas.compiled`, `.po`, 
 1. Bump `version-name` in `metadata.json` (and update `CHANGELOG.md` / `CHANGELOG.zh-CN.md`).
 2. Re-run the `gnome-extensions pack` command above and verify `unzip -l`.
 3. Upload the new zip via extensions.gnome.org; EGO increments the internal integer `version` automatically.
-
-## Reviewer Note Template
-
-If a reviewer asks for a short summary of how the extension works:
-
-> This extension switches `org.gnome.desktop.interface` (`color-scheme`) on a user-defined day/night schedule and rotates wallpapers (`picture-uri` / `picture-uri-dark`) from two user-selected folders using separate no-replacement shuffled queues stored in GSettings. `engine.js` contains the schedule and queue logic, `extension.js` adds a Quick Settings toggle with a 15-second timer and cleans up all signals/sources in `disable()`, and `prefs.js` provides a Libadwaita preferences window communicating one-shot actions via the `action-request` GSettings key.
 
 ## Related Docs
 

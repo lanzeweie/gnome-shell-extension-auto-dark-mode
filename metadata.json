@@ -1,9 +1,10 @@
 {
   "uuid": "auto-dark-mode@zhoujinhan",
-  "name": "自动深浅色",
-  "description": "按自定义时段自动切换 GNOME 浅色/深色主题，统一调度日间/夜间静态壁纸轮换与 Wayland 动态视频壁纸。",
+  "name": "Auto Dark Mode",
+  "description": "Automatically switch GNOME light and dark color schemes on a custom schedule, with day/night shuffled wallpaper queues and optional Wayland live video wallpapers.\n\nOptional dependency: mpv is required only if you place video files in your day/night wallpaper folders and enable live wallpapers.",
   "shell-version": ["51"],
   "settings-schema": "org.gnome.shell.extensions.auto-dark-mode",
+  "gettext-domain": "auto-dark-mode@zhoujinhan",
   "url": "https://github.com/lanzeweie/gnome-shell-extension-auto-dark-mode",
   "version-name": "2.0.0"
 }
