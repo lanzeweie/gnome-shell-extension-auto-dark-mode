@@ -3,6 +3,8 @@ import GLib from 'gi://GLib';
 
 import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {ensureVideoPosterAsync} from './live/poster.js';
+
 export const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.jxl']);
 export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mkv', '.mov']);
 
@@ -349,6 +351,17 @@ export class AutoDarkEngine {
         return isRegularFileAsync(path, this._cancellable);
     }
 
+    async _applyVideoPoster(mode, videoPath) {
+        const posterPath = await ensureVideoPosterAsync(videoPath, this._cancellable);
+        if (!posterPath || !this._background)
+            return;
+
+        const backgroundKey = mode === 'dark' ? 'picture-uri-dark' : 'picture-uri';
+        const posterUri = Gio.File.new_for_path(posterPath).get_uri();
+        if (this._background.get_string(backgroundKey) !== posterUri)
+            this._background.set_string(backgroundKey, posterUri);
+    }
+
     async resolveLiveVideo(mode = null) {
         if (!this._settings || !this._liveEnabled())
             return null;
@@ -365,7 +378,10 @@ export class AutoDarkEngine {
         const path = GLib.build_filenamev([directory, state.last]);
         try {
             const exists = await isRegularFileAsync(path, this._cancellable);
-            return exists ? path : null;
+            if (!exists)
+                return null;
+            await this._applyVideoPoster(targetMode, path);
+            return path;
         } catch (error) {
             if (isCancelled(error))
                 return null;
@@ -388,7 +404,9 @@ export class AutoDarkEngine {
             return false;
 
         this._settings.set_string(stateKey, picked.stateJson);
-        if (!picked.isVideo) {
+        if (picked.isVideo) {
+            await this._applyVideoPoster(mode, picked.path);
+        } else {
             const backgroundKey = mode === 'dark' ? 'picture-uri-dark' : 'picture-uri';
             this._background.set_string(backgroundKey, Gio.File.new_for_path(picked.path).get_uri());
         }

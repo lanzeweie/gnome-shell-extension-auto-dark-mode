@@ -44,12 +44,13 @@ function getRelativeMonitorBounds(bounds, monitor) {
 
 /**
  * GNOME 51 Wayland video wallpaper renderer backed by a native GJS + GTK4 +
- * GStreamer subprocess (`live/renderer.js`).
+ * GStreamer subprocess (`live/renderer.js`) and Clutter.Clone.
  *
- * The source window stays on the primary monitor inside `_backgroundGroup` with
- * an empty Wayland input region so Mutter continues driving GTK4's frame clock
- * at native refresh rate, while secondary monitors mirror it via Clutter.Clone.
- * Never modifies org.gnome.desktop.background so static fallback wallpapers stay intact.
+ * The source MetaWindowActor stays on the primary monitor at index 0 of
+ * `_backgroundGroup` (behind MetaBackgroundActor) with NoCullEffect and an
+ * empty Wayland input region so Mutter keeps driving GTK4's frame clock at
+ * native refresh rate without exposing it to Mutter stack lowering.
+ * Every monitor renders a Clutter.Clone placed right above MetaBackgroundActor.
  */
 export class LiveWallpaper {
     constructor({extensionPath, onStateChanged}) {
@@ -79,6 +80,7 @@ export class LiveWallpaper {
         this._monitorsDebounceId = null;
         this._windowCreatedId = null;
         this._windowGroupChildAddedId = null;
+        this._bgGroupChildAddedId = null;
         this._windowMapId = null;
         this._monitorsChangedId = null;
         this._notifiedMissingRenderer = false;
@@ -340,6 +342,13 @@ export class LiveWallpaper {
                 (_group, actor) => this._onWindowGroupChildAdded(actor),
             );
         }
+        const backgroundGroup = Main.layoutManager._backgroundGroup;
+        if (backgroundGroup && !this._bgGroupChildAddedId) {
+            this._bgGroupChildAddedId = backgroundGroup.connect(
+                'child-added',
+                (_group, child) => this._onBackgroundGroupChildAdded(child),
+            );
+        }
         if (!this._windowMapId) {
             this._windowMapId = global.window_manager.connect(
                 'map',
@@ -379,6 +388,10 @@ export class LiveWallpaper {
         if (this._windowGroupChildAddedId) {
             global.window_group.disconnect(this._windowGroupChildAddedId);
             this._windowGroupChildAddedId = null;
+        }
+        if (this._bgGroupChildAddedId) {
+            Main.layoutManager._backgroundGroup?.disconnect(this._bgGroupChildAddedId);
+            this._bgGroupChildAddedId = null;
         }
         if (this._windowMapId) {
             global.window_manager.disconnect(this._windowMapId);
@@ -448,7 +461,7 @@ export class LiveWallpaper {
         }
 
         const sourceBounds = getRelativeMonitorBounds(bounds, sourceMonitor);
-        const secondaryBounds = monitors.slice(1).map(monitor =>
+        const monitorBoundsList = monitors.map(monitor =>
             getRelativeMonitorBounds(bounds, monitor));
 
         metaWindow.set_type(Meta.WindowType.DESKTOP);
@@ -482,17 +495,20 @@ export class LiveWallpaper {
         const parent = windowActor.get_parent();
         if (parent)
             parent.remove_child(windowActor);
-        backgroundGroup.add_child(windowActor);
+        // Keep the live MetaWindowActor at index 0 (behind MetaBackgroundActor)
+        // on the primary monitor so Mutter continues driving wl_surface.frame
+        // callbacks while sync_stack() lowering can never hide our visible clones.
+        backgroundGroup.insert_child_at_index(windowActor, 0);
 
         windowActor.set_position(sourceBounds.x, sourceBounds.y);
         windowActor.set_size(sourceBounds.width, sourceBounds.height);
         windowActor.set_clip_to_allocation(true);
-        windowActor.set_opacity(0);
+        windowActor.set_opacity(255);
         windowActor.set_reactive(false);
         windowActor.visible = true;
         windowActor.add_effect_with_name('adm-no-cull', new NoCullEffect());
 
-        this._clones = secondaryBounds.map(localBounds => {
+        this._clones = monitorBoundsList.map(localBounds => {
             const clone = new Clutter.Clone({source: windowActor});
             clone.set_position(localBounds.x, localBounds.y);
             clone.set_size(localBounds.width, localBounds.height);
@@ -503,6 +519,7 @@ export class LiveWallpaper {
             backgroundGroup.add_child(clone);
             return clone;
         });
+        this._syncCloneStackOrder();
 
         if (this._mapTimeoutId) {
             GLib.Source.remove(this._mapTimeoutId);
@@ -536,6 +553,41 @@ export class LiveWallpaper {
         }
     }
 
+    _onBackgroundGroupChildAdded(child) {
+        if (!child || child === this._sourceActor || this._clones.includes(child))
+            return;
+
+        if (child instanceof Meta.BackgroundActor)
+            this._syncCloneStackOrder();
+    }
+
+    _syncCloneStackOrder() {
+        const backgroundGroup = Main.layoutManager._backgroundGroup;
+        if (!backgroundGroup || !this._clones.length)
+            return;
+
+        if (this._sourceActor && this._sourceActor.get_parent() === backgroundGroup)
+            backgroundGroup.set_child_below_sibling(this._sourceActor, null);
+
+        let lastBgActor = null;
+        for (const child of backgroundGroup.get_children()) {
+            if (child instanceof Meta.BackgroundActor)
+                lastBgActor = child;
+        }
+
+        // Stack our clones immediately above the static MetaBackgroundActor(s)
+        // without raising above desktop widget layers (e.g. widgets@distro.com).
+        let anchor = lastBgActor;
+        for (const clone of this._clones) {
+            if (clone.get_parent() !== backgroundGroup)
+                continue;
+            if (anchor) {
+                backgroundGroup.set_child_above_sibling(clone, anchor);
+                anchor = clone;
+            }
+        }
+    }
+
     _maybeReveal() {
         if (this._revealed || this._paused || !this._sourceActor || !this._videoReady)
             return;
@@ -546,12 +598,12 @@ export class LiveWallpaper {
             this._readyFallbackId = null;
         }
 
-        const actors = [this._sourceActor, ...this._clones];
-        for (const actor of actors) {
-            actor.visible = true;
-            actor.remove_all_transitions();
-            actor.set_opacity(0);
-            actor.ease({
+        this._syncCloneStackOrder();
+        for (const clone of this._clones) {
+            clone.visible = true;
+            clone.remove_all_transitions();
+            clone.set_opacity(0);
+            clone.ease({
                 opacity: 255,
                 duration: FADE_IN_MS,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -560,11 +612,6 @@ export class LiveWallpaper {
     }
 
     _setActorsVisible(visible) {
-        if (this._sourceActor) {
-            this._sourceActor.visible = visible;
-            if (visible && this._revealed)
-                this._sourceActor.set_opacity(255);
-        }
         for (const clone of this._clones) {
             clone.visible = visible;
             if (visible && this._revealed)

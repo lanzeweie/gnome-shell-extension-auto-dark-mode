@@ -17,6 +17,7 @@ install -m 644 \
     "$SOURCE_DIR/live/windowFilter.js" \
     "$SOURCE_DIR/live/liveWallpaper.js" \
     "$SOURCE_DIR/live/pauseMonitor.js" \
+    "$SOURCE_DIR/live/poster.js" \
     "$SOURCE_DIR/live/renderer.js" \
     "$TARGET_DIR/live/"
 install -m 644 \
