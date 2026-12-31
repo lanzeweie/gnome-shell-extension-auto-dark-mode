@@ -12,7 +12,7 @@ This document covers how to package a release bundle and submit it to [extension
   - Do **not** add an integer `version` field; EGO assigns it on upload. Use `version-name` for human-readable releases (e.g. `"2.0.0"`).
   - `shell-version` lists stable GNOME Shell versions only (`["51"]`).
   - `gettext-domain` is `"auto-dark-mode@zhoujinhan"`.
-  - `description` documents the optional `mpv` dependency for live video wallpapers.
+  - `description` documents the built-in Wayland live video wallpaper renderer powered by GTK4 and GStreamer.
 - **Schema validation**: Run `glib-compile-schemas --strict --dry-run schemas` (or compile to a temporary directory) and ensure `day-dir` / `night-dir` default to `''`.
 
 ## Building the Release Zip
@@ -45,6 +45,8 @@ Expected files (and nothing else—no `install.sh`, `gschemas.compiled`, `.po`, 
 - `engine.js`
 - `live/liveWallpaper.js`
 - `live/pauseMonitor.js`
+- `live/poster.js`
+- `live/renderer.js`
 - `live/windowFilter.js`
 - `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`
 - `locale/zh_CN/LC_MESSAGES/auto-dark-mode@zhoujinhan.mo`

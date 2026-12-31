@@ -12,7 +12,7 @@
   - **不要**手动填写整数 `version` 字段（由 EGO 上传后自动分配），仅维护 `version-name`（如 `"2.0.0"`）。
   - `shell-version` 只保留稳定版本号（当前为 `["51"]`）。
   - `gettext-domain` 为 `"auto-dark-mode@zhoujinhan"`。
-  - `description` 已注明动态视频壁纸的可选 `mpv` 依赖。
+  - `description` 已注明内置的 GTK4 + GStreamer 原生 Wayland 动态壁纸说明。
 - **Schema 校验**：执行 `glib-compile-schemas --strict --dry-run schemas`，确认 `day-dir` 与 `night-dir` 默认值为 `''`。
 
 ## 打包命令
@@ -45,6 +45,8 @@ unzip -l auto-dark-mode@zhoujinhan.shell-extension.zip
 - `engine.js`
 - `live/liveWallpaper.js`
 - `live/pauseMonitor.js`
+- `live/poster.js`
+- `live/renderer.js`
 - `live/windowFilter.js`
 - `schemas/org.gnome.shell.extensions.auto-dark-mode.gschema.xml`
 - `locale/zh_CN/LC_MESSAGES/auto-dark-mode@zhoujinhan.mo`
