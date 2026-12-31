@@ -1,5 +1,6 @@
 #!/usr/bin/env gjs
 
+import cairo from 'gi://cairo';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix?version=2.0';
@@ -39,9 +40,17 @@ function parseArgs(argv) {
     return options;
 }
 
+function emitEvent(payload) {
+    try {
+        print(JSON.stringify(payload));
+    } catch (_error) {
+    }
+}
+
 class VideoPlayer {
-    constructor(picture, {onFatalError}) {
+    constructor(picture, {onReady, onFatalError}) {
         this._picture = picture;
+        this._onReady = onReady;
         this._onFatalError = onFatalError;
         this._play = null;
         this._adapter = null;
@@ -49,9 +58,17 @@ class VideoPlayer {
         this._media = null;
         this._mediaSignals = [];
         this._paused = false;
+        this._readyEmitted = false;
         this._currentPath = '';
 
         this._initBackend();
+    }
+
+    _notifyReady() {
+        if (this._readyEmitted)
+            return;
+        this._readyEmitted = true;
+        this._onReady?.();
     }
 
     _initBackend() {
@@ -82,6 +99,8 @@ class VideoPlayer {
                             this._play?.set_mute(true);
                             this._play?.set_volume(0);
                         }
+                        if (state === GstPlay.PlayState.PLAYING)
+                            this._notifyReady();
                     }),
                     this._adapter.connect('warning', (_adapter, error) => {
                         console.warn(`[auto-dark-mode-renderer] GstPlay warning: ${error.message}`);
@@ -102,6 +121,10 @@ class VideoPlayer {
             volume: 0,
         });
         this._mediaSignals.push(
+            this._media.connect('notify::playing', media => {
+                if (media.get_playing())
+                    this._notifyReady();
+            }),
             this._media.connect('notify::error', media => {
                 const err = media.get_error();
                 if (err) {
@@ -157,18 +180,25 @@ class VideoPlayer {
     }
 
     destroy() {
+        this._onReady = null;
+        this._onFatalError = null;
+
+        this._picture?.set_paintable(null);
+        this._picture = null;
+
         for (const id of this._adapterSignals)
             this._adapter?.disconnect(id);
         this._adapterSignals = [];
 
         if (this._play) {
             try {
+                this._play.pause();
                 this._play.stop();
                 this._play.get_pipeline?.()?.set_state?.(Gst.State.NULL);
             } catch (_error) {
             }
-            this._play = null;
             this._adapter = null;
+            this._play = null;
         }
 
         for (const id of this._mediaSignals)
@@ -183,10 +213,6 @@ class VideoPlayer {
             }
             this._media = null;
         }
-
-        this._picture?.set_paintable(null);
-        this._picture = null;
-        this._onFatalError = null;
     }
 }
 
@@ -200,6 +226,8 @@ class RendererApp {
         this._player = null;
         this._stdinStream = null;
         this._stdinCancellable = new Gio.Cancellable();
+        this._surfaceLayoutId = 0;
+        this._surface = null;
         this._exitCode = 0;
 
         this._app.connect('activate', () => this._onActivate());
@@ -211,12 +239,28 @@ class RendererApp {
         return this._exitCode;
     }
 
+    _applyEmptyInputRegion() {
+        const surface = this._window?.get_surface();
+        if (!surface)
+            return;
+
+        if (this._surface !== surface) {
+            if (this._surface && this._surfaceLayoutId)
+                this._surface.disconnect(this._surfaceLayoutId);
+            this._surface = surface;
+            this._surfaceLayoutId = surface.connect('layout', () => {
+                surface.set_input_region(new cairo.Region());
+            });
+        }
+        surface.set_input_region(new cairo.Region());
+    }
+
     _onActivate() {
         if (this._window)
             return;
 
         const provider = new Gtk.CssProvider();
-        provider.load_from_string('window.adm-wallpaper-window { background-color: #000000; }');
+        provider.load_from_string('window.adm-wallpaper-window { background-color: transparent; }');
         const display = Gdk.Display.get_default();
         if (display) {
             Gtk.StyleContext.add_provider_for_display(
@@ -237,14 +281,18 @@ class RendererApp {
             application: this._app,
             title: this._options.title,
             decorated: false,
-            resizable: true,
+            resizable: false,
             default_width: this._options.width,
             default_height: this._options.height,
             css_classes: ['adm-wallpaper-window'],
             child: picture,
         });
+        this._window.set_size_request(this._options.width, this._options.height);
+        this._window.connect('realize', () => this._applyEmptyInputRegion());
+        this._window.connect('map', () => this._applyEmptyInputRegion());
 
         this._player = new VideoPlayer(picture, {
+            onReady: () => emitEvent({event: 'ready'}),
             onFatalError: () => {
                 this._exitCode = 1;
                 this._app.quit();
@@ -320,13 +368,6 @@ class RendererApp {
         case 'pause':
             this._player?.pause();
             break;
-        case 'resize': {
-            const width = Number.parseInt(message.width, 10);
-            const height = Number.parseInt(message.height, 10);
-            if (width > 0 && height > 0 && this._window)
-                this._window.set_default_size(width, height);
-            break;
-        }
         case 'quit':
             this._app.quit();
             break;
@@ -338,6 +379,11 @@ class RendererApp {
     _onShutdown() {
         this._stdinCancellable.cancel();
         this._stdinStream = null;
+        if (this._surface && this._surfaceLayoutId) {
+            this._surface.disconnect(this._surfaceLayoutId);
+            this._surfaceLayoutId = 0;
+        }
+        this._surface = null;
         this._player?.destroy();
         this._player = null;
         this._window = null;
@@ -346,4 +392,6 @@ class RendererApp {
 
 const options = parseArgs(ARGV);
 const app = new RendererApp(options);
-System.exit(app.run());
+const exitCode = app.run();
+if (exitCode !== 0)
+    System.exit(exitCode);

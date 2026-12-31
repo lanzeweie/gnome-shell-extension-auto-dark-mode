@@ -271,7 +271,10 @@ export default class AutoDarkModeExtension extends Extension {
             return;
         }
 
-        this._pauseMonitor.start();
+        await this._pauseMonitor.start();
+        if (!this._engine || token !== this._syncToken)
+            return;
+
         this._pauseMonitor.evaluateNow();
         this._applyPauseState();
     }
@@ -281,7 +284,9 @@ export default class AutoDarkModeExtension extends Extension {
             return;
 
         if (this._pauseMonitor.isPaused) {
-            if (this._liveWallpaper.isRunning)
+            if (this._pauseMonitor.reason === 'battery')
+                this._liveWallpaper.stop();
+            else if (this._liveWallpaper.isRunning)
                 this._liveWallpaper.pause();
             else
                 this._liveWallpaper.stop();

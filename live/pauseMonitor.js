@@ -23,6 +23,7 @@ export class PauseMonitor {
         this._upower = null;
         this._upowerSignalId = null;
         this._upowerCancellable = null;
+        this._batteryReadyPromise = null;
         this._debounceId = null;
         this._signals = [];
     }
@@ -37,11 +38,11 @@ export class PauseMonitor {
 
     start() {
         if (this._signals.length > 0)
-            return;
+            return this._batteryReadyPromise ?? Promise.resolve();
 
-        this._initBatteryAsync();
+        this._batteryReadyPromise = this._initBatteryAsync();
         this._connectSignals();
-        this.evaluateNow();
+        return this._batteryReadyPromise;
     }
 
     stop() {
@@ -112,42 +113,47 @@ export class PauseMonitor {
 
     _initBatteryAsync() {
         this._upowerCancellable = new Gio.Cancellable();
-        Gio.DBusProxy.new_for_bus(
-            Gio.BusType.SYSTEM,
-            Gio.DBusProxyFlags.NONE,
-            null,
-            'org.freedesktop.UPower',
-            '/org/freedesktop/UPower',
-            'org.freedesktop.UPower',
-            this._upowerCancellable,
-            (_source, result) => {
-                try {
-                    const proxy = Gio.DBusProxy.new_for_bus_finish(result);
-                    if (this._signals.length === 0)
-                        return;
-                    this._upower = proxy;
-                    this._onBattery = Boolean(
-                        proxy.get_cached_property('OnBattery')?.deep_unpack());
-                    this._upowerSignalId = proxy.connect('g-properties-changed', () => {
-                        const onBattery = Boolean(
-                            this._upower.get_cached_property('OnBattery')?.deep_unpack());
-                        if (onBattery !== this._onBattery) {
-                            this._onBattery = onBattery;
-                            this._evaluate();
+        return new Promise(resolve => {
+            Gio.DBusProxy.new_for_bus(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                'org.freedesktop.UPower',
+                '/org/freedesktop/UPower',
+                'org.freedesktop.UPower',
+                this._upowerCancellable,
+                (_source, result) => {
+                    try {
+                        const proxy = Gio.DBusProxy.new_for_bus_finish(result);
+                        if (this._signals.length === 0) {
+                            resolve();
+                            return;
                         }
-                    });
-                    this._evaluate();
-                } catch (error) {
-                    if (error instanceof GLib.Error &&
-                        error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        return;
-                    console.warn(`[auto-dark-mode] UPower monitor unavailable: ${error.message}`);
-                }
-            },
-        );
+                        this._upower = proxy;
+                        this._onBattery = Boolean(
+                            proxy.get_cached_property('OnBattery')?.deep_unpack());
+                        this._upowerSignalId = proxy.connect('g-properties-changed', () => {
+                            const onBattery = Boolean(
+                                this._upower.get_cached_property('OnBattery')?.deep_unpack());
+                            if (onBattery !== this._onBattery) {
+                                this._onBattery = onBattery;
+                                this._evaluate();
+                            }
+                        });
+                        this._evaluate();
+                    } catch (error) {
+                        if (!(error instanceof GLib.Error &&
+                            error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)))
+                            console.warn(`[auto-dark-mode] UPower monitor unavailable: ${error.message}`);
+                    }
+                    resolve();
+                },
+            );
+        });
     }
 
     _cleanupBattery() {
+        this._batteryReadyPromise = null;
         if (this._upowerCancellable) {
             this._upowerCancellable.cancel();
             this._upowerCancellable = null;

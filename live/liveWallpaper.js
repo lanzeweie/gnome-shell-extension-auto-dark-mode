@@ -12,10 +12,12 @@ import {WindowFilter} from './windowFilter.js';
 export const RENDERER_WINDOW_PREFIX = 'adm-wallpaper-';
 
 const MAP_TIMEOUT_MS = 5000;
+const READY_FALLBACK_MS = 900;
+const FADE_IN_MS = 350;
 const MONITORS_DEBOUNCE_MS = 250;
 
-// Mutter skips CPU culling for actors carrying an active effect so off-screen
-// source windows continue updating their Clutter.Clone instances on scaled monitors.
+// Mutter skips CPU culling for actors carrying an active effect so the source
+// wallpaper actor and any secondary Clutter.Clone instances keep updating.
 const NoCullEffect = GObject.registerClass(
 class NoCullEffect extends Clutter.Effect {
 });
@@ -42,7 +44,11 @@ function getRelativeMonitorBounds(bounds, monitor) {
 
 /**
  * GNOME 51 Wayland video wallpaper renderer backed by a native GJS + GTK4 +
- * GStreamer subprocess (`live/renderer.js`) and Clutter.Clone.
+ * GStreamer subprocess (`live/renderer.js`).
+ *
+ * The source window stays on the primary monitor inside `_backgroundGroup` with
+ * an empty Wayland input region so Mutter continues driving GTK4's frame clock
+ * at native refresh rate, while secondary monitors mirror it via Clutter.Clone.
  * Never modifies org.gnome.desktop.background so static fallback wallpapers stay intact.
  */
 export class LiveWallpaper {
@@ -50,8 +56,10 @@ export class LiveWallpaper {
         this._extensionPath = extensionPath;
         this._onStateChanged = onStateChanged;
         this._windowFilter = new WindowFilter();
+        this._waylandClient = null;
         this._process = null;
         this._stdinPipe = null;
+        this._stdoutStream = null;
         this._stdinQueue = [];
         this._stdinWriting = false;
         this._encoder = new TextEncoder();
@@ -59,12 +67,17 @@ export class LiveWallpaper {
         this._sessionId = null;
         this._activePath = null;
         this._paused = false;
+        this._videoReady = false;
+        this._revealed = false;
         this._sourceActor = null;
         this._sourceDestroyId = null;
         this._sourceMetaWindow = null;
+        this._metaWindowSignals = [];
         this._clones = [];
         this._mapTimeoutId = null;
+        this._readyFallbackId = null;
         this._monitorsDebounceId = null;
+        this._windowCreatedId = null;
         this._windowMapId = null;
         this._monitorsChangedId = null;
         this._notifiedMissingRenderer = false;
@@ -98,7 +111,7 @@ export class LiveWallpaper {
 
             this._activePath = videoPath;
             this._paused = false;
-            this._setClonesVisible(true);
+            this._setActorsVisible(true);
             this._sendCommand({cmd: 'load', path: videoPath});
             this._onStateChanged();
             return true;
@@ -150,12 +163,14 @@ export class LiveWallpaper {
         this._sessionId = sessionId;
         this._activePath = videoPath;
         this._paused = false;
+        this._videoReady = false;
+        this._revealed = false;
         this._windowFilter.enable();
         this._connectShellSignals();
 
         try {
             const launcher = new Gio.SubprocessLauncher({
-                flags: Gio.SubprocessFlags.STDIN_PIPE,
+                flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE,
             });
             launcher.setenv('MALLOC_ARENA_MAX', '2', true);
             launcher.setenv('MALLOC_TRIM_THRESHOLD_', '131072', true);
@@ -165,6 +180,7 @@ export class LiveWallpaper {
                     launcher,
                     argv,
                 );
+                this._waylandClient = waylandClient;
                 this._process = waylandClient.get_subprocess();
             } finally {
                 launcher.close();
@@ -174,9 +190,15 @@ export class LiveWallpaper {
                 throw new Error('Could not start live wallpaper Wayland client');
 
             this._stdinPipe = this._process.get_stdin_pipe();
+            this._waitCancellable = new Gio.Cancellable();
+
+            const stdoutPipe = this._process.get_stdout_pipe();
+            if (stdoutPipe) {
+                this._stdoutStream = new Gio.DataInputStream({base_stream: stdoutPipe});
+                this._readStdoutLoop();
+            }
 
             const process = this._process;
-            this._waitCancellable = new Gio.Cancellable();
             process.wait_async(this._waitCancellable, (subprocess, result) => {
                 let successful = false;
                 try {
@@ -243,7 +265,7 @@ export class LiveWallpaper {
             return;
 
         this._paused = true;
-        this._setClonesVisible(false);
+        this._setActorsVisible(false);
         this._sendCommand({cmd: 'pause'});
         this._onStateChanged();
     }
@@ -253,14 +275,22 @@ export class LiveWallpaper {
             return;
 
         this._paused = false;
-        this._setClonesVisible(true);
         this._sendCommand({cmd: 'play'});
+        if (this._revealed)
+            this._setActorsVisible(true);
+        else
+            this._maybeReveal();
         this._onStateChanged();
     }
 
     stop() {
         const hadActivity = Boolean(
             this._process || this._sessionId || this._sourceActor || this._clones.length);
+
+        if (this._sourceActor)
+            this._sourceActor.visible = false;
+        for (const clone of this._clones)
+            clone.visible = false;
 
         if (this._waitCancellable) {
             this._waitCancellable.cancel();
@@ -281,7 +311,29 @@ export class LiveWallpaper {
         this._onStateChanged = null;
     }
 
+    _isOwnedRendererWindow(metaWindow) {
+        if (!metaWindow || !this._sessionId)
+            return false;
+
+        if (this._waylandClient) {
+            try {
+                if (this._waylandClient.owns_window(metaWindow))
+                    return true;
+            } catch (_error) {
+            }
+        }
+
+        const title = metaWindow.get_title();
+        return Boolean(title && title === `${RENDERER_WINDOW_PREFIX}${this._sessionId}`);
+    }
+
     _connectShellSignals() {
+        if (!this._windowCreatedId) {
+            this._windowCreatedId = global.display.connect(
+                'window-created',
+                (_display, metaWindow) => this._onWindowCreated(metaWindow),
+            );
+        }
         if (!this._windowMapId) {
             this._windowMapId = global.window_manager.connect_after(
                 'map',
@@ -314,6 +366,10 @@ export class LiveWallpaper {
     }
 
     _disconnectShellSignals() {
+        if (this._windowCreatedId) {
+            global.display.disconnect(this._windowCreatedId);
+            this._windowCreatedId = null;
+        }
         if (this._windowMapId) {
             global.window_manager.disconnect(this._windowMapId);
             this._windowMapId = null;
@@ -328,13 +384,31 @@ export class LiveWallpaper {
         }
     }
 
+    _onWindowCreated(metaWindow) {
+        if (!this._isOwnedRendererWindow(metaWindow))
+            return;
+
+        // Classify as DESKTOP before Mutter maps the window so Shell's
+        // _mapWindow skips the foreground scale/fade open animation.
+        metaWindow.set_type(Meta.WindowType.DESKTOP);
+        metaWindow.stick();
+        metaWindow.focus_on_click = false;
+        metaWindow.lower();
+        this._windowFilter.addWindow(metaWindow);
+
+        const actor = metaWindow.get_compositor_private();
+        if (actor) {
+            actor.set_opacity(0);
+            actor.set_reactive(false);
+        }
+    }
+
     _onWindowMapped(windowActor) {
         if (!this._sessionId || this._sourceActor)
             return;
 
         const metaWindow = windowActor.get_meta_window();
-        const title = metaWindow?.get_title();
-        if (!title || title !== `${RENDERER_WINDOW_PREFIX}${this._sessionId}`)
+        if (!this._isOwnedRendererWindow(metaWindow))
             return;
 
         const monitors = [...Main.layoutManager.monitors].sort(
@@ -350,13 +424,13 @@ export class LiveWallpaper {
         }
 
         const sourceBounds = getRelativeMonitorBounds(bounds, sourceMonitor);
-        const localMonitorBounds = monitors.map(monitor =>
+        const secondaryBounds = monitors.slice(1).map(monitor =>
             getRelativeMonitorBounds(bounds, monitor));
 
         metaWindow.set_type(Meta.WindowType.DESKTOP);
         metaWindow.stick();
         metaWindow.focus_on_click = false;
-
+        metaWindow.lower();
         metaWindow.move_resize_frame(
             true,
             sourceMonitor.x,
@@ -364,46 +438,47 @@ export class LiveWallpaper {
             sourceMonitor.width,
             sourceMonitor.height,
         );
-        windowActor.set_position(sourceBounds.x, sourceBounds.y);
-        windowActor.set_size(sourceBounds.width, sourceBounds.height);
 
         this._sourceActor = windowActor;
         this._sourceMetaWindow = metaWindow;
+        this._windowFilter.addWindow(metaWindow);
+
+        this._metaWindowSignals.push(
+            metaWindow.connect_after('raised', () => metaWindow.lower()),
+            metaWindow.connect('notify::above', () => {
+                if (metaWindow.above)
+                    metaWindow.unmake_above();
+            }),
+        );
+
+        windowActor.remove_all_transitions();
+        windowActor.set_pivot_point(0, 0);
+        windowActor.set_scale(1, 1);
 
         const parent = windowActor.get_parent();
         if (parent)
             parent.remove_child(windowActor);
         backgroundGroup.add_child(windowActor);
-        windowActor.set_opacity(255);
+
+        windowActor.set_position(sourceBounds.x, sourceBounds.y);
+        windowActor.set_size(sourceBounds.width, sourceBounds.height);
+        windowActor.set_clip_to_allocation(true);
+        windowActor.set_opacity(0);
         windowActor.set_reactive(false);
+        windowActor.visible = !this._paused;
         windowActor.add_effect_with_name('adm-no-cull', new NoCullEffect());
 
-        this._clones = localMonitorBounds.map(localBounds => {
+        this._clones = secondaryBounds.map(localBounds => {
             const clone = new Clutter.Clone({source: windowActor});
             clone.set_position(localBounds.x, localBounds.y);
             clone.set_size(localBounds.width, localBounds.height);
             clone.set_clip_to_allocation(true);
+            clone.set_opacity(0);
             clone.set_reactive(false);
             clone.visible = !this._paused;
             backgroundGroup.add_child(clone);
             return clone;
         });
-
-        const sourceX = bounds.x - sourceMonitor.width - 1;
-        const hiddenSourceBounds = {
-            x: -sourceMonitor.width - 1,
-            y: sourceMonitor.y - bounds.y,
-        };
-        metaWindow.move_resize_frame(
-            true,
-            sourceX,
-            sourceMonitor.y,
-            sourceMonitor.width,
-            sourceMonitor.height,
-        );
-        windowActor.set_position(hiddenSourceBounds.x, hiddenSourceBounds.y);
-        metaWindow.lower();
-        this._windowFilter.addWindow(metaWindow);
 
         if (this._mapTimeoutId) {
             GLib.Source.remove(this._mapTimeoutId);
@@ -411,6 +486,7 @@ export class LiveWallpaper {
         }
 
         this._sourceDestroyId = windowActor.connect('destroy', () => {
+            this._disconnectMetaWindowSignals();
             this._windowFilter.removeWindow(metaWindow);
             this._destroyClones();
             if (this._sourceActor === windowActor) {
@@ -419,11 +495,99 @@ export class LiveWallpaper {
                 this._sourceMetaWindow = null;
             }
         });
+
+        if (this._videoReady) {
+            this._maybeReveal();
+        } else {
+            this._readyFallbackId = GLib.timeout_add(
+                GLib.PRIORITY_DEFAULT,
+                READY_FALLBACK_MS,
+                () => {
+                    this._readyFallbackId = null;
+                    this._videoReady = true;
+                    this._maybeReveal();
+                    return GLib.SOURCE_REMOVE;
+                },
+            );
+        }
     }
 
-    _setClonesVisible(visible) {
-        for (const clone of this._clones)
+    _maybeReveal() {
+        if (this._revealed || this._paused || !this._sourceActor || !this._videoReady)
+            return;
+
+        this._revealed = true;
+        if (this._readyFallbackId) {
+            GLib.Source.remove(this._readyFallbackId);
+            this._readyFallbackId = null;
+        }
+
+        const actors = [this._sourceActor, ...this._clones];
+        for (const actor of actors) {
+            actor.visible = true;
+            actor.remove_all_transitions();
+            actor.set_opacity(0);
+            actor.ease({
+                opacity: 255,
+                duration: FADE_IN_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        }
+    }
+
+    _setActorsVisible(visible) {
+        if (this._sourceActor) {
+            this._sourceActor.visible = visible;
+            if (visible && this._revealed)
+                this._sourceActor.set_opacity(255);
+        }
+        for (const clone of this._clones) {
             clone.visible = visible;
+            if (visible && this._revealed)
+                clone.set_opacity(255);
+        }
+    }
+
+    _readStdoutLoop() {
+        if (!this._stdoutStream || !this._waitCancellable)
+            return;
+
+        this._stdoutStream.read_line_async(
+            GLib.PRIORITY_DEFAULT,
+            this._waitCancellable,
+            (stream, result) => {
+                try {
+                    const [line] = stream.read_line_finish_utf8(result);
+                    if (line === null)
+                        return;
+
+                    const trimmed = line.trim();
+                    if (trimmed)
+                        this._handleRendererEvent(trimmed);
+
+                    this._readStdoutLoop();
+                } catch (error) {
+                    if (error instanceof GLib.Error &&
+                        error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        return;
+                    console.warn(`[auto-dark-mode] renderer stdout read error: ${error.message}`);
+                }
+            },
+        );
+    }
+
+    _handleRendererEvent(line) {
+        let message;
+        try {
+            message = JSON.parse(line);
+        } catch (_error) {
+            return;
+        }
+
+        if (message.event === 'ready') {
+            this._videoReady = true;
+            this._maybeReveal();
+        }
     }
 
     _sendCommand(payload) {
@@ -463,6 +627,14 @@ export class LiveWallpaper {
         );
     }
 
+    _disconnectMetaWindowSignals() {
+        if (this._sourceMetaWindow) {
+            for (const id of this._metaWindowSignals)
+                this._sourceMetaWindow.disconnect(id);
+        }
+        this._metaWindowSignals = [];
+    }
+
     _destroyClones() {
         for (const clone of this._clones)
             clone.destroy();
@@ -473,8 +645,12 @@ export class LiveWallpaper {
         this._sessionId = null;
         this._activePath = null;
         this._paused = false;
+        this._videoReady = false;
+        this._revealed = false;
+        this._waylandClient = null;
         this._process = null;
         this._stdinPipe = null;
+        this._stdoutStream = null;
         this._stdinQueue = [];
         this._stdinWriting = false;
 
@@ -488,7 +664,13 @@ export class LiveWallpaper {
             this._mapTimeoutId = null;
         }
 
+        if (this._readyFallbackId) {
+            GLib.Source.remove(this._readyFallbackId);
+            this._readyFallbackId = null;
+        }
+
         this._destroyClones();
+        this._disconnectMetaWindowSignals();
 
         if (this._sourceActor && this._sourceDestroyId)
             this._sourceActor.disconnect(this._sourceDestroyId);
