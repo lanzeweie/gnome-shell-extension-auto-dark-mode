@@ -720,6 +720,8 @@ export class LiveWallpaper {
         this._revealed = false;
         this._waylandClient = null;
         this._process = null;
+        const stdinPipe = this._stdinPipe;
+        const stdoutStream = this._stdoutStream;
         this._stdinPipe = null;
         this._stdoutStream = null;
         this._stdinQueue = [];
@@ -728,6 +730,19 @@ export class LiveWallpaper {
         if (this._waitCancellable) {
             this._waitCancellable.cancel();
             this._waitCancellable = null;
+        }
+
+        if (stdinPipe) {
+            try {
+                stdinPipe.close(null);
+            } catch (_error) {
+            }
+        }
+        if (stdoutStream) {
+            try {
+                stdoutStream.close(null);
+            } catch (_error) {
+            }
         }
 
         if (this._mapTimeoutId) {
@@ -743,8 +758,11 @@ export class LiveWallpaper {
         this._destroyClones();
         this._disconnectMetaWindowSignals();
 
-        if (this._sourceActor && this._sourceDestroyId)
-            this._sourceActor.disconnect(this._sourceDestroyId);
+        if (this._sourceActor) {
+            if (this._sourceDestroyId)
+                this._sourceActor.disconnect(this._sourceDestroyId);
+            this._sourceActor.remove_effect_by_name('adm-no-cull');
+        }
         if (this._sourceMetaWindow) {
             this._windowFilter.removeWindow(this._sourceMetaWindow);
             this._sourceMetaWindow = null;

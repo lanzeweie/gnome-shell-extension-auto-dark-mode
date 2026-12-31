@@ -13,14 +13,15 @@
 - **按时段切换深浅色**：在 `day-start` 到 `night-start` 之间切换为浅色（`default`），其余时段切换为深色（`prefer-dark`），支持跨午夜配置。
 - **尊重时段内手动改色**：同一时段内手动切换系统配色后，扩展不会在下一次 15 秒轮询时强行覆盖；可在菜单中点击「恢复自动配色」回到计划配色。
 - **单一壁纸源（日/夜目录统一支持图片与视频）**：以 `day-dir` 和 `night-dir` 作为唯一壁纸源，同时支持静态图片（`.jpg` / `.jpeg` / `.png` / `.webp` / `.jxl`）与视频（`.mp4` / `.webm` / `.mkv` / `.mov`）：目录里只放视频即动态单播/视频轮播，图片与视频混放即自动混播，一轮内不重复、目录变化自动重排。
-- **内置 Wayland 动态视频壁纸**：轮换到视频时基于 `mpv` + `Clutter.Clone` 在 GNOME 51 Wayland 下原生硬解渲染，绝不覆盖静态 `picture-uri` / `picture-uri-dark` 兜底壁纸；懒加载窗口过滤器并采用事件驱动的全屏/最大化与电池自动暂停。
+- **内置 Wayland 动态视频壁纸**：轮换到视频时通过独立 GTK4 + GStreamer 原生渲染进程与 `Clutter.Clone` 在 GNOME 51 Wayland 下硬解渲染，自动缓存视频静态首帧同步至原生桌面背景（Overview、工作区切换、模糊及电池模式一致），懒加载窗口过滤器并采用事件驱动的全屏/最大化与电池自动暂停。
+- **桌面右键快捷切换**：在桌面右键菜单「更改背景…」下一行注入「下一张壁纸」。
 - **快捷设置与首选项界面**：在 Quick Settings 面板提供总开关、动态壁纸快捷开关、即时换图与恢复配色入口，并提供基于标准 `settings.bind()` 的 Adwaita 图形配置窗口。
 - **国际化（gettext）**：源码默认英文，内置简体中文（`po/zh_CN.po`）翻译，按 `gettext-domain` 自动加载。
 
 ## 适用环境
 
 - **GNOME Shell 版本**：`metadata.json` 仅声明支持 GNOME Shell `51`（`"shell-version": ["51"]`）。
-- **动态壁纸可选依赖**：`mpv`（需在 Wayland 会话下运行；未安装或关闭动态壁纸时，扩展纯静态运行，不启动外部进程也不挂载窗口钩子）。
+- **动态壁纸运行环境**：Wayland 会话 + 系统自带 GTK 4 与 GStreamer（`gstreamer1-plugin-gtk4` / `GstPlay`，缺失时自动降级 `Gtk.MediaFile`）；关闭动态壁纸或目录无视频时，扩展纯静态运行，不启动后台进程也不挂载窗口钩子。
 - **界面语言**：标准英文源码 + 简体中文（`po/zh_CN.po`）gettext 翻译。
 - **安装工具依赖**：运行 `install.sh` 需要 `bash`、`install`、`glib-compile-schemas`，以及可选的 `msgfmt`（用于编译翻译）。
 - **壁纸目录**：`day-dir` 与 `night-dir` 默认为空字符串 `''`，在首选项中设置目录前会安全跳过壁纸轮换，仅切换深浅色主题。
@@ -75,7 +76,7 @@ dconf reset -f /org/gnome/shell/extensions/auto-dark-mode/
 | `rotate-interval-minutes` | `i` | `30` | 壁纸轮换间隔（分钟），范围 `5`–`1440`，自 `00:00` 对齐 |
 | `day-dir` | `s` | `''` | 日间壁纸目录（支持图片与视频，留空则跳过） |
 | `night-dir` | `s` | `''` | 夜间壁纸目录（支持图片与视频，留空则跳过） |
-| `live-wallpaper-enabled` | `b` | `true` | 是否扫描并播放日/夜目录中的视频壁纸（`mpv` Wayland 硬解） |
+| `live-wallpaper-enabled` | `b` | `true` | 是否扫描并播放日/夜目录中的视频壁纸（原生 GTK4 + GStreamer Wayland 硬解） |
 | `live-pause-on-fullscreen` | `b` | `true` | 全屏或最大化窗口遮挡桌面时自动暂停动态壁纸 |
 | `live-pause-on-battery` | `b` | `true` | 使用电池供电时自动暂停动态壁纸 |
 

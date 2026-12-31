@@ -13,14 +13,15 @@ A GNOME Shell extension that switches between GNOME light and dark color schemes
 - **Scheduled light/dark switching**: Switches to light (`default`) between `day-start` and `night-start`, and dark (`prefer-dark`) outside that window, including schedules that cross midnight.
 - **Preserves manual overrides within a period**: If you manually flip the system color scheme during the current period, the 15-second tick does not override your choice; use `恢复自动配色` ("Restore Auto Scheme") in the menu to sync back.
 - **Single-source day/night media queues (images + videos)**: `day-dir` and `night-dir` are the sole wallpaper sources, supporting both static images (`.jpg`, `.jpeg`, `.png`, `.webp`, `.jxl`) and videos (`.mp4`, `.webm`, `.mkv`, `.mov`). Put only videos in a folder for single-video playback or video rotation; mix images and videos in a folder for automatic mixed rotation.
-- **Built-in Wayland live video wallpapers**: When a video is selected from `day-dir` / `night-dir`, renders it natively on GNOME 51 Wayland via `mpv` + `Clutter.Clone` without overwriting static `picture-uri` / `picture-uri-dark` fallbacks, with lazy window-filter hooks and event-driven auto-pause on fullscreen/maximized windows or battery power.
+- **Built-in Wayland live video wallpapers**: When a video is selected from `day-dir` / `night-dir`, renders it natively on GNOME 51 Wayland via a dedicated GTK4 + GStreamer subprocess and `Clutter.Clone`, caches the video's first frame as the static GNOME background (for Overview, workspace switcher, blur, and battery fallback), uses lazy window-filter hooks, and supports event-driven auto-pause on fullscreen/maximized windows or battery power.
+- **Desktop context menu**: Adds a **Next Wallpaper** item right below **Change Background…** in the desktop right-click menu.
 - **Quick Settings menu and Adwaita preferences**: Provides a Quick Settings toggle with a built-in live wallpaper switch, one-click wallpaper rotation / theme sync actions, and a GTK4 / Libadwaita preferences window using standard `settings.bind()`.
 - **Internationalization (gettext)**: Ships with English defaults and Simplified Chinese (`po/zh_CN.po`) translations compiled via `gettext-domain`.
 
 ## Requirements & Current Status
 
 - **GNOME Shell version**: `metadata.json` currently declares `"shell-version": ["51"]` only.
-- **Optional dependency for live wallpapers**: `mpv` (Wayland session required; when unavailable or disabled, the extension runs purely in static wallpaper mode with zero background processes or shell hooks).
+- **Live wallpaper runtime**: GTK 4 + GStreamer (`gstreamer1-plugin-gtk4` / `GstPlay`, with `Gtk.MediaFile` fallback) on a Wayland session. When disabled or no videos are present, the extension runs purely in static mode with zero background processes or shell hooks.
 - **UI language**: Standard English UI with Simplified Chinese (`po/zh_CN.po`) gettext translations.
 - **Install dependencies**: `install.sh` requires `bash`, `install`, `glib-compile-schemas`, and optionally `msgfmt` for compiling translations.
 - **Wallpaper directories**: `day-dir` and `night-dir` default to empty strings (`''`). Wallpaper rotation stays inactive until you select folders in Preferences.
@@ -75,9 +76,9 @@ The table below covers the 10 user-facing keys (plus 5 internal state keys in `s
 | `rotate-interval-minutes` | `i` | `30` | Rotation interval in minutes (`5`–`1440`), aligned to local `00:00` |
 | `day-dir` | `s` | `''` | Light-mode wallpaper directory (images and/or videos; empty to skip) |
 | `night-dir` | `s` | `''` | Dark-mode wallpaper directory (images and/or videos; empty to skip) |
-| `live-wallpaper-enabled` | `b` | `true` | Include and render videos in `day-dir` / `night-dir` via `mpv` on Wayland |
-| `live-pause-on-fullscreen` | `b` | `true` | Pause `mpv` when fullscreen or maximized windows cover the desktop |
-| `live-pause-on-battery` | `b` | `true` | Pause `mpv` while running on battery power |
+| `live-wallpaper-enabled` | `b` | `true` | Include and render videos in `day-dir` / `night-dir` via native GTK4 + GStreamer on Wayland |
+| `live-pause-on-fullscreen` | `b` | `true` | Pause video decoding while fullscreen or maximized windows cover the desktop |
+| `live-pause-on-battery` | `b` | `true` | Stop live renderer while running on battery power and show the cached static frame |
 
 Open Preferences from the command line:
 

@@ -6,6 +6,46 @@ const POSTER_DIR = GLib.build_filenamev([
     'auto-dark-mode',
     'posters',
 ]);
+const MAX_CACHED_POSTERS = 32;
+
+function prunePosterCache(keepName) {
+    try {
+        const dir = Gio.File.new_for_path(POSTER_DIR);
+        const enumerator = dir.enumerate_children(
+            'standard::name,standard::type,time::modified',
+            Gio.FileQueryInfoFlags.NONE,
+            null,
+        );
+        const entries = [];
+        let info;
+        while ((info = enumerator.next_file(null)) !== null) {
+            if (info.get_file_type() !== Gio.FileType.REGULAR)
+                continue;
+            const name = info.get_name();
+            if (!name.endsWith('.jpg'))
+                continue;
+            entries.push({
+                name,
+                mtime: info.get_attribute_uint64('time::modified'),
+            });
+        }
+        enumerator.close(null);
+
+        if (entries.length <= MAX_CACHED_POSTERS)
+            return;
+
+        entries.sort((a, b) => b.mtime - a.mtime);
+        for (const stale of entries.slice(MAX_CACHED_POSTERS)) {
+            if (stale.name === keepName)
+                continue;
+            try {
+                dir.get_child(stale.name).delete(null);
+            } catch (_error) {
+            }
+        }
+    } catch (_error) {
+    }
+}
 
 function isCancelled(error) {
     return error instanceof GLib.Error &&
@@ -107,7 +147,7 @@ export async function ensureVideoPosterAsync(videoPath, cancellable = null) {
             'eos-after=1',
             '!',
             'jpegenc',
-            'quality=88',
+            'quality=82',
             '!',
             'filesink',
             `location=${tmpPath}`,
@@ -152,6 +192,7 @@ export async function ensureVideoPosterAsync(videoPath, cancellable = null) {
             null,
             null,
         );
+        prunePosterCache(`${hash}.jpg`);
         return posterPath;
     } catch (_error) {
         try {

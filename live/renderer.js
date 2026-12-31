@@ -118,6 +118,8 @@ class VideoPlayer {
 
                 const renderer = GstPlay.PlayVideoOverlayVideoRenderer.new_with_sink(null, sink);
                 this._play = GstPlay.Play.new(renderer);
+                this._play.set_audio_track_enabled(false);
+                this._play.set_subtitle_track_enabled(false);
                 this._play.set_mute(true);
                 this._play.set_volume(0);
 
@@ -168,15 +170,20 @@ class VideoPlayer {
         if (!path)
             return;
 
+        const switching = Boolean(this._currentPath && this._currentPath !== path);
         this._currentPath = path;
         this._paused = false;
 
         if (this._play) {
             const uri = Gio.File.new_for_path(path).get_uri();
             this._play.set_uri(uri);
+            this._play.set_audio_track_enabled(false);
+            this._play.set_subtitle_track_enabled(false);
             this._play.set_mute(true);
             this._play.set_volume(0);
             this._play.play();
+            if (switching)
+                System.gc();
             return;
         }
 
@@ -185,6 +192,8 @@ class VideoPlayer {
             this._media.set_muted(true);
             this._media.set_volume(0);
             this._media.play();
+            if (switching)
+                System.gc();
         }
     }
 
