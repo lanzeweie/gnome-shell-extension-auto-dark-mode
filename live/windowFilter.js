@@ -6,7 +6,7 @@ import * as Workspace from 'resource:///org/gnome/shell/ui/workspace.js';
 import * as WorkspaceThumbnail from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
 /**
- * Hides the off-screen mpv wallpaper Meta.Window from Alt+Tab, Overview,
+ * Hides the off-screen live wallpaper renderer Meta.Window from Alt+Tab, Overview,
  * Dock, and AppSystem. Overrides are installed only while a live wallpaper
  * is active and restored via InjectionManager.clear() on disable().
  */

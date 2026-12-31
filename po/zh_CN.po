@@ -87,12 +87,12 @@ msgid "Active"
 msgstr "运行中"
 
 #: live/liveWallpaper.js
-msgid "mpv was not found; keeping the static wallpaper"
-msgstr "未找到 mpv，已保持静态壁纸"
+msgid "Live wallpaper renderer was not found; keeping the static wallpaper"
+msgstr "未找到动态壁纸渲染器，已保持静态壁纸"
 
 #: live/liveWallpaper.js
-msgid "Live wallpaper mpv exited unexpectedly; reverted to static wallpaper"
-msgstr "动态壁纸 mpv 异常退出，已回退静态壁纸"
+msgid "Live wallpaper renderer exited unexpectedly; reverted to static wallpaper"
+msgstr "动态壁纸渲染器异常退出，已回退静态壁纸"
 
 #: live/liveWallpaper.js
 msgid "Live wallpaper window timed out; reverted to static wallpaper"
@@ -184,33 +184,29 @@ msgid "Live Video Wallpapers"
 msgstr "动态壁纸"
 
 #: prefs.js
-msgid "Videos in the day/night folders are rendered with mpv on Wayland without overwriting static fallback wallpapers."
-msgstr "目录轮换到视频时通过 mpv 在 Wayland 渲染，不覆盖原生静态壁纸。"
-
-#: prefs.js
-msgid "mpv was not found in PATH. Install mpv to play video files from your wallpaper folders."
-msgstr "未检测到 mpv，请先安装 mpv 后再播放目录中的视频壁纸。"
+msgid "Videos in the day/night folders are rendered natively with GTK4 and GStreamer on Wayland without overwriting static fallback wallpapers."
+msgstr "目录轮换到视频时通过原生 GTK4 与 GStreamer 在 Wayland 渲染，不覆盖原生静态壁纸。"
 
 #: prefs.js
 msgid "Enable Live Wallpapers"
 msgstr "启用动态壁纸"
 
 #: prefs.js
-msgid "When off, video files are skipped and mpv is stopped immediately"
-msgstr "关闭后跳过目录中的视频文件，并立即停止 mpv"
+msgid "When off, video files are skipped and live playback is stopped immediately"
+msgstr "关闭后跳过目录中的视频文件，并立即停止动态壁纸"
 
 #: prefs.js
 msgid "Pause When Desktop Is Covered"
 msgstr "全屏或最大化窗口时暂停"
 
 #: prefs.js
-msgid "Stop mpv while a fullscreen or maximized window covers the desktop"
-msgstr "桌面被窗口完全遮挡时停止 mpv 省电并露出底层静态壁纸"
+msgid "Pause live playback while a fullscreen or maximized window covers the desktop"
+msgstr "桌面被窗口完全遮挡时暂停渲染省电，并露出底层静态壁纸"
 
 #: prefs.js
 msgid "Pause on Battery Power"
 msgstr "使用电池时暂停"
 
 #: prefs.js
-msgid "Stop mpv while running on battery and show the static fallback wallpaper"
-msgstr "脱离电源时自动停播动态壁纸，无缝显示底层静态壁纸"
+msgid "Pause live playback while running on battery and show the static fallback wallpaper"
+msgstr "脱离电源时自动暂停动态壁纸，无缝显示底层静态壁纸"

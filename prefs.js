@@ -177,19 +177,16 @@ export default class AutoDarkModePreferences extends ExtensionPreferences {
         addDirectoryRow(wallpaperGroup, settings, 'night-dir', _('Night Wallpaper Folder'), window, cancellable);
         page.add(wallpaperGroup);
 
-        const hasMpv = Boolean(GLib.find_program_in_path('mpv'));
         const liveGroup = new Adw.PreferencesGroup({
             title: _('Live Video Wallpapers'),
-            description: hasMpv
-                ? _('Videos in the day/night folders are rendered with mpv on Wayland without overwriting static fallback wallpapers.')
-                : _('mpv was not found in PATH. Install mpv to play video files from your wallpaper folders.'),
+            description: _('Videos in the day/night folders are rendered natively with GTK4 and GStreamer on Wayland without overwriting static fallback wallpapers.'),
         });
         addSwitchRow(liveGroup, settings, 'live-wallpaper-enabled', _('Enable Live Wallpapers'),
-            _('When off, video files are skipped and mpv is stopped immediately'));
+            _('When off, video files are skipped and live playback is stopped immediately'));
         addSwitchRow(liveGroup, settings, 'live-pause-on-fullscreen', _('Pause When Desktop Is Covered'),
-            _('Stop mpv while a fullscreen or maximized window covers the desktop'));
+            _('Pause live playback while a fullscreen or maximized window covers the desktop'));
         addSwitchRow(liveGroup, settings, 'live-pause-on-battery', _('Pause on Battery Power'),
-            _('Stop mpv while running on battery and show the static fallback wallpaper'));
+            _('Pause live playback while running on battery and show the static fallback wallpaper'));
         page.add(liveGroup);
 
         const statusSignalId = settings.connect('changed::status-text', () => {

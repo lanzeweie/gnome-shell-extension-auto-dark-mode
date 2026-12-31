@@ -40,17 +40,17 @@
     <key name="live-wallpaper-enabled" type="b">
       <default>true</default>
       <summary>Enable live video wallpapers</summary>
-      <description>Whether videos in day-dir and night-dir are included and rendered via mpv on Wayland.</description>
+      <description>Whether videos in day-dir and night-dir are included and rendered via GTK4/GStreamer on Wayland.</description>
     </key>
     <key name="live-pause-on-fullscreen" type="b">
       <default>true</default>
       <summary>Pause live wallpaper when covered</summary>
-      <description>Pause mpv playback when a fullscreen or maximized window covers the desktop.</description>
+      <description>Pause live wallpaper playback when a fullscreen or maximized window covers the desktop.</description>
     </key>
     <key name="live-pause-on-battery" type="b">
       <default>true</default>
       <summary>Pause live wallpaper on battery</summary>
-      <description>Pause mpv playback while running on battery power.</description>
+      <description>Pause live wallpaper playback while running on battery power.</description>
     </key>
     <key name="last-period" type="s">
       <default>''</default>

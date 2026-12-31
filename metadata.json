@@ -1,7 +1,7 @@
 {
   "uuid": "auto-dark-mode@zhoujinhan",
   "name": "Auto Dark Mode",
-  "description": "Automatically switch GNOME light and dark color schemes on a custom schedule, with day/night shuffled wallpaper queues and optional Wayland live video wallpapers.\n\nOptional dependency: mpv is required only if you place video files in your day/night wallpaper folders and enable live wallpapers.",
+  "description": "Automatically switch GNOME light and dark color schemes on a custom schedule, with day/night shuffled wallpaper queues and built-in Wayland live video wallpapers powered by GTK4 and GStreamer.",
   "shell-version": ["51"],
   "settings-schema": "org.gnome.shell.extensions.auto-dark-mode",
   "gettext-domain": "auto-dark-mode@zhoujinhan",

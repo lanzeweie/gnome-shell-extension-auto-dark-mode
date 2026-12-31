@@ -110,6 +110,7 @@ export default class AutoDarkModeExtension extends Extension {
 
         this._engine = new AutoDarkEngine(this._settings);
         this._liveWallpaper = new LiveWallpaper({
+            extensionPath: this.path,
             onStateChanged: () => this._refreshLiveStatus(),
         });
         this._pauseMonitor = new PauseMonitor(this._settings, () => {
@@ -229,10 +230,14 @@ export default class AutoDarkModeExtension extends Extension {
         if (!this._engine || !this._targetVideo)
             return;
 
-        if (this._pauseMonitor.isPaused)
-            this._liveWallpaper.stop();
-        else
+        if (this._pauseMonitor.isPaused) {
+            if (this._liveWallpaper.isRunning)
+                this._liveWallpaper.pause();
+            else
+                this._liveWallpaper.stop();
+        } else {
             this._liveWallpaper.start(this._targetVideo);
+        }
 
         this._refreshLiveStatus();
     }
