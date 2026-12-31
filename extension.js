@@ -2,7 +2,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 
-import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, InjectionManager, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as BackgroundMenu from 'resource:///org/gnome/shell/ui/backgroundMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
@@ -101,6 +102,48 @@ class AutoDarkIndicator extends QuickSettings.SystemIndicator {
     }
 });
 
+class DesktopMenuPatch {
+    constructor(onNextWallpaper) {
+        this._onNextWallpaper = onNextWallpaper;
+        this._injectionManager = new InjectionManager();
+        this._items = new Map();
+    }
+
+    enable() {
+        const ensureItem = menu => this._ensureItem(menu);
+        this._injectionManager.overrideMethod(
+            BackgroundMenu.BackgroundMenu.prototype,
+            'open',
+            original => function (animate) {
+                ensureItem(this);
+                return original.call(this, animate);
+            },
+        );
+    }
+
+    _ensureItem(menu) {
+        if (!menu || this._items.has(menu))
+            return;
+
+        const item = new PopupMenu.PopupMenuItem(_('Next Wallpaper'));
+        item.connect('activate', () => this._onNextWallpaper?.());
+        item.connect('destroy', () => {
+            if (this._items.get(menu) === item)
+                this._items.delete(menu);
+        });
+        menu.addMenuItem(item, 1);
+        this._items.set(menu, item);
+    }
+
+    destroy() {
+        this._injectionManager.clear();
+        for (const item of [...this._items.values()])
+            item.destroy();
+        this._items.clear();
+        this._onNextWallpaper = null;
+    }
+}
+
 export default class AutoDarkModeExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
@@ -123,6 +166,11 @@ export default class AutoDarkModeExtension extends Extension {
             onOpenPrefs: () => this._openPreferencesWindow(),
         });
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+
+        this._desktopMenuPatch = new DesktopMenuPatch(
+            () => this._runAndSync({forceRotate: true, clearFailure: true}),
+        );
+        this._desktopMenuPatch.enable();
 
         this._signalIds = [];
         const watchedKeys = [
@@ -163,6 +211,8 @@ export default class AutoDarkModeExtension extends Extension {
             this._signalIds = null;
         }
 
+        this._desktopMenuPatch?.destroy();
+        this._desktopMenuPatch = null;
         this._pauseMonitor?.destroy();
         this._pauseMonitor = null;
         this._liveWallpaper?.destroy();
