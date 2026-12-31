@@ -201,7 +201,7 @@ msgstr "全屏或最大化窗口时暂停"
 
 #: prefs.js
 msgid "Pause live playback while a fullscreen or maximized window covers the desktop"
-msgstr "桌面被窗口完全遮挡时暂停渲染省电，并露出底层静态壁纸"
+msgstr "桌面被窗口完全遮挡时自动暂停解码以节省电量"
 
 #: prefs.js
 msgid "Pause on Battery Power"

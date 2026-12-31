@@ -12,7 +12,7 @@ import {WindowFilter} from './windowFilter.js';
 export const RENDERER_WINDOW_PREFIX = 'adm-wallpaper-';
 
 const MAP_TIMEOUT_MS = 5000;
-const READY_FALLBACK_MS = 900;
+const READY_FALLBACK_MS = 2500;
 const FADE_IN_MS = 350;
 const MONITORS_DEBOUNCE_MS = 250;
 
@@ -78,6 +78,7 @@ export class LiveWallpaper {
         this._readyFallbackId = null;
         this._monitorsDebounceId = null;
         this._windowCreatedId = null;
+        this._windowGroupChildAddedId = null;
         this._windowMapId = null;
         this._monitorsChangedId = null;
         this._notifiedMissingRenderer = false;
@@ -265,7 +266,8 @@ export class LiveWallpaper {
             return;
 
         this._paused = true;
-        this._setActorsVisible(false);
+        // Keep the paused video frame visible on the desktop instead of hiding
+        // it and exposing an unrelated static fallback image underneath.
         this._sendCommand({cmd: 'pause'});
         this._onStateChanged();
     }
@@ -276,9 +278,7 @@ export class LiveWallpaper {
 
         this._paused = false;
         this._sendCommand({cmd: 'play'});
-        if (this._revealed)
-            this._setActorsVisible(true);
-        else
+        if (!this._revealed)
             this._maybeReveal();
         this._onStateChanged();
     }
@@ -334,8 +334,14 @@ export class LiveWallpaper {
                 (_display, metaWindow) => this._onWindowCreated(metaWindow),
             );
         }
+        if (!this._windowGroupChildAddedId) {
+            this._windowGroupChildAddedId = global.window_group.connect(
+                'child-added',
+                (_group, actor) => this._onWindowGroupChildAdded(actor),
+            );
+        }
         if (!this._windowMapId) {
-            this._windowMapId = global.window_manager.connect_after(
+            this._windowMapId = global.window_manager.connect(
                 'map',
                 (_windowManager, windowActor) => this._onWindowMapped(windowActor),
             );
@@ -370,6 +376,10 @@ export class LiveWallpaper {
             global.display.disconnect(this._windowCreatedId);
             this._windowCreatedId = null;
         }
+        if (this._windowGroupChildAddedId) {
+            global.window_group.disconnect(this._windowGroupChildAddedId);
+            this._windowGroupChildAddedId = null;
+        }
         if (this._windowMapId) {
             global.window_manager.disconnect(this._windowMapId);
             this._windowMapId = null;
@@ -401,6 +411,20 @@ export class LiveWallpaper {
             actor.set_opacity(0);
             actor.set_reactive(false);
         }
+    }
+
+    _onWindowGroupChildAdded(actor) {
+        if (!actor || typeof actor.get_meta_window !== 'function')
+            return;
+
+        const metaWindow = actor.get_meta_window();
+        if (!this._isOwnedRendererWindow(metaWindow))
+            return;
+
+        // Zero opacity the instant Mutter constructs the MetaWindowActor so no
+        // initial uninitialized/black frame can ever flash before video ready.
+        actor.set_opacity(0);
+        actor.set_reactive(false);
     }
 
     _onWindowMapped(windowActor) {
@@ -465,7 +489,7 @@ export class LiveWallpaper {
         windowActor.set_clip_to_allocation(true);
         windowActor.set_opacity(0);
         windowActor.set_reactive(false);
-        windowActor.visible = !this._paused;
+        windowActor.visible = true;
         windowActor.add_effect_with_name('adm-no-cull', new NoCullEffect());
 
         this._clones = secondaryBounds.map(localBounds => {
@@ -475,7 +499,7 @@ export class LiveWallpaper {
             clone.set_clip_to_allocation(true);
             clone.set_opacity(0);
             clone.set_reactive(false);
-            clone.visible = !this._paused;
+            clone.visible = true;
             backgroundGroup.add_child(clone);
             return clone;
         });

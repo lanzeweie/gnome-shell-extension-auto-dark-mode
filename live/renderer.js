@@ -57,6 +57,10 @@ class VideoPlayer {
         this._adapterSignals = [];
         this._media = null;
         this._mediaSignals = [];
+        this._paintable = null;
+        this._paintableSignalId = 0;
+        this._frameCount = 0;
+        this._readyTimerId = 0;
         this._paused = false;
         this._readyEmitted = false;
         this._currentPath = '';
@@ -64,10 +68,38 @@ class VideoPlayer {
         this._initBackend();
     }
 
+    _attachPaintableReady(paintable) {
+        if (this._paintable && this._paintableSignalId)
+            this._paintable.disconnect(this._paintableSignalId);
+        this._paintable = paintable;
+        this._paintableSignalId = 0;
+        this._frameCount = 0;
+
+        if (!paintable)
+            return;
+
+        this._paintableSignalId = paintable.connect('invalidate-contents', () => {
+            if (this._readyEmitted)
+                return;
+            this._frameCount++;
+            if (this._frameCount >= 2 && !this._readyTimerId) {
+                this._readyTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+                    this._readyTimerId = 0;
+                    this._notifyReady();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        });
+    }
+
     _notifyReady() {
         if (this._readyEmitted)
             return;
         this._readyEmitted = true;
+        if (this._paintable && this._paintableSignalId) {
+            this._paintable.disconnect(this._paintableSignalId);
+            this._paintableSignalId = 0;
+        }
         this._onReady?.();
     }
 
@@ -76,6 +108,7 @@ class VideoPlayer {
             let sink = Gst.ElementFactory.make('gtk4paintablesink', 'gtk4paintablesink');
             if (sink && sink.paintable) {
                 this._picture.set_paintable(sink.paintable);
+                this._attachPaintableReady(sink.paintable);
 
                 const glsink = Gst.ElementFactory.make('glsinkbin', 'glsinkbin');
                 if (glsink) {
@@ -99,8 +132,6 @@ class VideoPlayer {
                             this._play?.set_mute(true);
                             this._play?.set_volume(0);
                         }
-                        if (state === GstPlay.PlayState.PLAYING)
-                            this._notifyReady();
                     }),
                     this._adapter.connect('warning', (_adapter, error) => {
                         console.warn(`[auto-dark-mode-renderer] GstPlay warning: ${error.message}`);
@@ -121,10 +152,6 @@ class VideoPlayer {
             volume: 0,
         });
         this._mediaSignals.push(
-            this._media.connect('notify::playing', media => {
-                if (media.get_playing())
-                    this._notifyReady();
-            }),
             this._media.connect('notify::error', media => {
                 const err = media.get_error();
                 if (err) {
@@ -134,6 +161,7 @@ class VideoPlayer {
             }),
         );
         this._picture.set_paintable(this._media);
+        this._attachPaintableReady(this._media);
     }
 
     load(path) {
@@ -182,6 +210,16 @@ class VideoPlayer {
     destroy() {
         this._onReady = null;
         this._onFatalError = null;
+
+        if (this._readyTimerId) {
+            GLib.Source.remove(this._readyTimerId);
+            this._readyTimerId = 0;
+        }
+        if (this._paintable && this._paintableSignalId) {
+            this._paintable.disconnect(this._paintableSignalId);
+            this._paintableSignalId = 0;
+        }
+        this._paintable = null;
 
         this._picture?.set_paintable(null);
         this._picture = null;

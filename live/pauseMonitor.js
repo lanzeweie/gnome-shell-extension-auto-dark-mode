@@ -96,8 +96,10 @@ export class PauseMonitor {
 
         this._connect(global.display, 'in-fullscreen-changed', trigger);
         this._connect(global.display, 'notify::focus-window', trigger);
+        this._connect(global.display, 'restacked', trigger);
         this._connect(global.display, 'workareas-changed', trigger);
         this._connect(global.workspace_manager, 'active-workspace-changed', trigger);
+        this._connect(Main.overview, 'hidden', trigger);
         this._connect(global.window_manager, 'map', trigger);
         this._connect(global.window_manager, 'destroy', trigger);
         this._connect(global.window_manager, 'minimize', trigger);
